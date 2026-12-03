@@ -1,0 +1,6 @@
+{
+  "name": "6S Kaizen IE Studio",
+  "description": "ระบบสร้างรายงานการปรับปรุงกิจกรรม 6ส (Before & After) สำหรับวิศวกรรมอุตสาหการ พร้อมส่งออก PNG ความคมชัดสูง พิมพ์ A4 และจัดเก็บข้อมูลบนเว็บ",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
