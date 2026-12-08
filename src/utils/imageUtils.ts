@@ -82,6 +82,7 @@ export function getLineAPuFoamReport(): KaizenReport {
     process: 'PU Foam',
     date: '2026-12-03',
     owner: 'IE , Tooling , Leader',
+    status: 'มาตรฐานแล้ว (Standardized)',
     problem: 'ชั้นวางอุปกรณ์ไม่เหมาะสมกับการใช้งาน (ชำรุด) และไม่เป็นมาตรฐาน',
     countermeasure:
       'ออกแบบรถเข็นชั้นวางเหล็กติดยางรองกันรอย จำนวน 5 คัน (ใช้งานหน้างาน 2 คัน / หมุนเวียน 3 คัน)',
@@ -90,9 +91,16 @@ export function getLineAPuFoamReport(): KaizenReport {
     kpiMotion: '',
     kpiSpace: '',
     kpiSafety: 'ติดยางรองกันรอย ป้องกันชิ้นงานเสียหาย',
+    kpiSaving: 'เพิ่มรถเข็นมาตรฐาน 5 คัน (หมุนเวียน 3 คัน)',
     result:
       '• ออกแบบรถเข็นชั้นวางเหล็กติดยางรองกันรอย จำนวน 5 คัน (ใช้งานหน้างาน 2 คัน / หมุนเวียน 3 คัน) เพื่อรองรับการใช้งานหน้างาน Line A (PU Foam) ตามผังอ้างอิงแผนก Tooling Support',
     categories: ['สะดวก (Seiton)'],
+    wastes: [
+      'Motion (เคลื่อนไหวเกินจำเป็น)',
+      'Transportation (ขนย้าย)',
+      'Defects (ของเสีย/ชำรุด)',
+    ],
+    attachments: [],
     showKpiBar: false,
     showIdeaPanel: true,
     imgBefore: '/assets/kaizen/line_a_pu_foam_before.jpg',
@@ -121,6 +129,7 @@ export function getSeedSampleReports(): KaizenReport[] {
       process: 'สถานีขันสกรูยึดโครง (ST-04)',
       date: todayStr,
       owner: 'นายสมชาย ใจดี (วิศวกร IE)',
+      status: 'มาตรฐานแล้ว (Standardized)',
       problem:
         '1. ไขควงลม ประแจ และกล่องสกรูวางปะปนกันบนโต๊ะ ไม่มีจุดกำหนดตำแหน่งชัดเจน ทำให้พนักงานเสียเวลาค้นหาเฉลี่ย 14 วินาที/รอบ\n' +
         '2. สายลมลากพาดผ่านพื้นทางเดินด้านหลังสถานี เสี่ยงต่อการสะดุดล้ม (Motion & Waiting Waste)',
@@ -132,6 +141,7 @@ export function getSeedSampleReports(): KaizenReport[] {
       kpiMotion: '6.4m → 0.8m (-87.5%)',
       kpiSpace: 'คืนพื้นที่ 1.8 ตร.ม.',
       kpiSafety: 'ลดความเสี่ยงสะดุดล้ม 100%',
+      kpiSaving: 'เพิ่ม UPH +22.6% (75 → 92 ชิ้น/ชม.)',
       result:
         '• ลด Cycle Time ของสถานี ST-04 ลง 14 วินาที/เครื่อง เพิ่มกำลังการผลิต (UPH) ของไลน์ A จาก 75 เป็น 92 เครื่อง/ชม. (+22.6%)\n' +
         '• พนักงานทำงานสะดวกตามหลักการยศาสตร์ (Ergonomics) ผ่านเกณฑ์ตรวจประเมิน 6ส ระดับดีเยี่ยม (98 คะแนน)',
@@ -142,6 +152,8 @@ export function getSeedSampleReports(): KaizenReport[] {
         'สร้างนิสัย (Shitsuke)',
         'ปลอดภัย (Safety)',
       ],
+      wastes: ['Motion (เคลื่อนไหวเกินจำเป็น)', 'Waiting (รอคอย)'],
+      attachments: [],
       showKpiBar: true,
       showIdeaPanel: false,
       imgBefore: generateVectorIllustration('before-1'),
@@ -159,6 +171,7 @@ export function getSeedSampleReports(): KaizenReport[] {
       process: 'จุดจัดเตรียมชิ้นส่วนและเบิกวัสดุ (ST-01)',
       date: todayStr,
       owner: 'น.ส.กานดา พัฒนา (หัวหน้ากลุ่ม 6ส)',
+      status: 'มาตรฐานแล้ว (Standardized)',
       problem:
         '1. ชั้นวางอะไหล่อยู่ห่างจากจุดปฏิบัติงาน 8 เมตร พนักงานต้องเดินไป-กลับเพื่อเบิกชิ้นส่วนบ่อยครั้ง (Transportation Waste)\n' +
         '2. ไม่มีป้ายบอกจุดสั่งเติม (Min-Max) ทำให้เกิดปัญหาชิ้นส่วนขาดมือระหว่างผลิต',
@@ -170,10 +183,13 @@ export function getSeedSampleReports(): KaizenReport[] {
       kpiMotion: '8.0m → 0.5m (-93.7%)',
       kpiSpace: 'คืนพื้นที่ 2.2 ตร.ม.',
       kpiSafety: 'ลดการยกของหนักซ้ำซ้อน',
+      kpiSaving: 'ลดระยะเดิน 1,200 ม./กะ',
       result:
         '• ลดระยะทางเดินของพนักงานลง 1,200 เมตร/กะ และลดเวลาสูญเปล่าจากชิ้นส่วนขาดมือเป็น 0 ครั้ง/สัปดาห์\n' +
         '• ควบคุมการเบิกจ่ายแบบ FIFO ได้ 100% ลดชิ้นส่วนค้างสต็อกหน้าไลน์',
       categories: ['สะดวก (Seiton)', 'สุขลักษณะ (Seiketsu)', 'สร้างนิสัย (Shitsuke)'],
+      wastes: ['Transportation (ขนย้าย)', 'Inventory (สต็อกเกิน)', 'Waiting (รอคอย)'],
+      attachments: [],
       showKpiBar: true,
       showIdeaPanel: false,
       imgBefore: generateVectorIllustration('before-2'),

@@ -147,11 +147,18 @@ export async function exportSlideToPng(data: KaizenReport): Promise<void> {
   ctx.fillStyle = '#0f294a';
   ctx.fillRect(0, 0, W, H);
 
-  // 2. Main Title
+  // 2. Main Title & Status Pill
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 40px "Prompt", "Sarabun", sans-serif';
+  ctx.font = 'bold 38px "Prompt", "Sarabun", sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(data.title, W / 2, 56);
+  ctx.fillText(data.title, W / 2, 55, W - 580);
+
+  if (data.status) {
+    ctx.textAlign = 'right';
+    ctx.font = 'bold 17px "Prompt", "Sarabun", sans-serif';
+    ctx.fillStyle = '#bae6fd';
+    ctx.fillText(data.status, W - 40, 50, 260);
+  }
 
   // 3. Metadata Strip
   const metaY = 78;
@@ -281,7 +288,7 @@ export async function exportSlideToPng(data: KaizenReport): Promise<void> {
     drawWrappedText(ctx, p.text, photoX + 16, descY + 60, photoW - 32, 26, 4);
   });
 
-  // 5. Optional IE Quantitative KPI Strip
+  // 5. Optional IE Quantitative KPI Strip (5 columns)
   if (data.showKpiBar) {
     const kpiY = cardBottom + 14;
     drawRoundedRect(ctx, 36, kpiY, W - 72, 76, 12);
@@ -289,12 +296,13 @@ export async function exportSlideToPng(data: KaizenReport): Promise<void> {
     ctx.fill();
 
     const kpis = [
-      { title: 'Cycle Time (วินาที): ก่อน → หลัง', val: data.kpiCt || '-', color: '#047857' },
-      { title: 'ระยะทางเดิน/หยิบ (เมตร): ก่อน → หลัง', val: data.kpiMotion || '-', color: '#1d4ed8' },
-      { title: 'พื้นที่ประหยัดได้ (ตร.ม.):', val: data.kpiSpace || '-', color: '#4338ca' },
-      { title: 'ลดความสูญเปล่า / Safety:', val: data.kpiSafety || '-', color: '#b45309' },
+      { title: 'Cycle Time: ก่อน → หลัง', val: data.kpiCt || '-', color: '#047857' },
+      { title: 'ระยะทางเดิน/หยิบ (เมตร)', val: data.kpiMotion || '-', color: '#1d4ed8' },
+      { title: 'พื้นที่ประหยัดได้ (ตร.ม.)', val: data.kpiSpace || '-', color: '#4338ca' },
+      { title: 'Safety / Ergonomics', val: data.kpiSafety || '-', color: '#b45309' },
+      { title: 'Productivity / Saving', val: data.kpiSaving || '-', color: '#6d28d9' },
     ];
-    const itemW = (W - 72 - 60) / 4;
+    const itemW = (W - 72 - 72) / 5;
     kpis.forEach((k, idx) => {
       const kx = 48 + idx * (itemW + 12);
       drawRoundedRect(ctx, kx, kpiY + 8, itemW, 60, 8);
@@ -303,12 +311,12 @@ export async function exportSlideToPng(data: KaizenReport): Promise<void> {
 
       ctx.textAlign = 'left';
       ctx.fillStyle = '#0f294a';
-      ctx.font = 'bold 16px "Prompt", "Sarabun", sans-serif';
-      ctx.fillText(k.title, kx + 14, kpiY + 30);
+      ctx.font = 'bold 15px "Prompt", "Sarabun", sans-serif';
+      ctx.fillText(k.title, kx + 12, kpiY + 30, itemW - 20);
 
       ctx.fillStyle = k.color;
-      ctx.font = 'bold 20px "Sarabun", sans-serif';
-      ctx.fillText(k.val, kx + 14, kpiY + 56, itemW - 24);
+      ctx.font = 'bold 19px "Sarabun", sans-serif';
+      ctx.fillText(k.val, kx + 12, kpiY + 56, itemW - 20);
     });
   }
 

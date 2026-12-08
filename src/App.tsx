@@ -1,13 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AttachmentPreviewModal } from './components/AttachmentPreviewModal';
+import { AttachmentsPanel } from './components/AttachmentsPanel';
 import { DeleteConfirmModal } from './components/DeleteConfirmModal';
+import { ExecutiveSummaryView } from './components/ExecutiveSummaryView';
 import { KaizenSlideCanvas } from './components/KaizenSlideCanvas';
 import { SavedReportsDrawer } from './components/SavedReportsDrawer';
 import { ToastContainer } from './components/ToastContainer';
 import { Toolbar } from './components/Toolbar';
 import {
+  AppViewMode,
+  AttachmentCategory,
   createEmptyReport,
   DEFAULT_SLIDE_TITLE,
+  detectAttachmentCategory,
   ImageSide,
+  KaizenAttachment,
   KaizenReport,
   SaveStatusTone,
   ToastItem,
@@ -30,8 +37,30 @@ import {
 } from './utils/storage';
 
 const SEED_V2_KEY = 'ie_6s_kaizen_seeded_line_a_pu_foam_v1';
+const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024; // 15 MB per file
+
+function normalizeReport(r: KaizenReport): KaizenReport {
+  return {
+    ...createEmptyReport(r.date),
+    ...r,
+    title: r.title || DEFAULT_SLIDE_TITLE,
+    status: r.status || 'มาตรฐานแล้ว (Standardized)',
+    categories: Array.isArray(r.categories) ? r.categories : [],
+    wastes: Array.isArray(r.wastes) ? r.wastes : [],
+    attachments: Array.isArray(r.attachments) ? r.attachments : [],
+    showKpiBar: typeof r.showKpiBar === 'boolean' ? r.showKpiBar : true,
+    showIdeaPanel:
+      typeof r.showIdeaPanel === 'boolean'
+        ? r.showIdeaPanel
+        : Boolean(r.imgIdea || r.ideaNote),
+    fitBefore: r.fitBefore || 'contain',
+    fitAfter: r.fitAfter || 'contain',
+    fitIdea: r.fitIdea || 'contain',
+  };
+}
 
 export default function App() {
+  const [viewMode, setViewMode] = useState<AppViewMode>('editor');
   const [reports, setReports] = useState<KaizenReport[]>([]);
   const [activeReportId, setActiveReportId] = useState<string | null>(null);
   const [formReport, setFormReport] = useState<KaizenReport>(() => createEmptyReport());
@@ -41,6 +70,7 @@ export default function App() {
 
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [pendingDeleteTarget, setPendingDeleteTarget] = useState<KaizenReport | null>(null);
+  const [previewAttachment, setPreviewAttachment] = useState<KaizenAttachment | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -70,7 +100,7 @@ export default function App() {
       let newlyAddedLineAPuFoam = false;
 
       if (existing.length === 0) {
-        const seeds = getSeedSampleReports();
+        const seeds = getSeedSampleReports().map(normalizeReport);
         for (const item of seeds) {
           await dbPut(item);
         }
@@ -81,18 +111,18 @@ export default function App() {
         const hasSeededV2 = window.localStorage.getItem(SEED_V2_KEY) === '1';
         const alreadyHasLineA = existing.some((r) => r.id === LINE_A_PU_FOAM_REPORT_ID);
         if (!hasSeededV2 && !alreadyHasLineA) {
-          const newRecord = getLineAPuFoamReport();
+          const newRecord = normalizeReport(getLineAPuFoamReport());
           await dbPut(newRecord);
           window.localStorage.setItem(SEED_V2_KEY, '1');
-          loadedReports = [newRecord, ...existing].sort(
+          loadedReports = [newRecord, ...existing.map(normalizeReport)].sort(
             (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)
           );
           newlyAddedLineAPuFoam = true;
         } else {
           window.localStorage.setItem(SEED_V2_KEY, '1');
-          loadedReports = [...existing].sort(
-            (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)
-          );
+          loadedReports = existing
+            .map(normalizeReport)
+            .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
         }
       }
 
@@ -117,21 +147,7 @@ export default function App() {
       if (draft) {
         const { activeReportId: draftActiveId, ...draftFields } = draft;
         setActiveReportId(draftActiveId || null);
-        setFormReport({
-          ...createEmptyReport(),
-          ...draftFields,
-          title: draftFields.title || DEFAULT_SLIDE_TITLE,
-          categories: Array.isArray(draftFields.categories) ? draftFields.categories : [],
-          showKpiBar:
-            typeof draftFields.showKpiBar === 'boolean' ? draftFields.showKpiBar : true,
-          showIdeaPanel:
-            typeof draftFields.showIdeaPanel === 'boolean'
-              ? draftFields.showIdeaPanel
-              : Boolean(draftFields.imgIdea || draftFields.ideaNote),
-          fitBefore: draftFields.fitBefore || 'contain',
-          fitAfter: draftFields.fitAfter || 'contain',
-          fitIdea: draftFields.fitIdea || 'contain',
-        });
+        setFormReport(normalizeReport(draftFields));
       } else if (loadedReports.length > 0) {
         setActiveReportId(loadedReports[0].id);
         setFormReport(loadedReports[0]);
@@ -176,6 +192,96 @@ export default function App() {
     setSaveStatusTone('unsaved');
   }, []);
 
+  const handleToggleWaste = useCallback((waste: string) => {
+    setFormReport((prev) => {
+      const currentWastes = prev.wastes || [];
+      const exists = currentWastes.includes(waste);
+      const nextWastes = exists
+        ? currentWastes.filter((w) => w !== waste)
+        : [...currentWastes, waste];
+      return { ...prev, wastes: nextWastes };
+    });
+    setSaveStatusText('มีการแก้ไข (ยังไม่บันทึก)');
+    setSaveStatusTone('unsaved');
+  }, []);
+
+  const handleAddAttachments = useCallback(
+    async (fileList: FileList | File[]) => {
+      const files = Array.from(fileList);
+      if (files.length === 0) return;
+
+      const added: KaizenAttachment[] = [];
+      let skippedTooLarge = 0;
+
+      for (const file of files) {
+        if (file.size > MAX_ATTACHMENT_BYTES) {
+          skippedTooLarge++;
+          continue;
+        }
+        try {
+          const dataUrl = await readFileAsDataUrl(file);
+          if (!dataUrl) continue;
+          added.push({
+            id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            name: file.name,
+            mimeType: file.type || 'application/octet-stream',
+            size: file.size,
+            category: detectAttachmentCategory(file.name, file.type || ''),
+            dataUrl,
+            addedAt: Date.now(),
+          });
+        } catch {
+          // Skip unreadable file
+        }
+      }
+
+      if (added.length > 0) {
+        setFormReport((prev) => ({
+          ...prev,
+          attachments: [...(prev.attachments || []), ...added],
+        }));
+        setSaveStatusText('มีการแก้ไข (ยังไม่บันทึก)');
+        setSaveStatusTone('unsaved');
+        showToast(`แนบไฟล์ ${added.length} รายการเรียบร้อย (กด "บันทึกลงเว็บ" เพื่อเก็บถาวร)`, 'success');
+      }
+
+      if (skippedTooLarge > 0) {
+        showToast(
+          `ข้าม ${skippedTooLarge} ไฟล์ที่มีขนาดเกิน 15 MB`,
+          'warning'
+        );
+      }
+    },
+    [showToast]
+  );
+
+  const handleUpdateAttachmentCategory = useCallback(
+    (attachmentId: string, category: AttachmentCategory) => {
+      setFormReport((prev) => ({
+        ...prev,
+        attachments: (prev.attachments || []).map((att) =>
+          att.id === attachmentId ? { ...att, category } : att
+        ),
+      }));
+      setSaveStatusText('มีการแก้ไข (ยังไม่บันทึก)');
+      setSaveStatusTone('unsaved');
+    },
+    []
+  );
+
+  const handleRemoveAttachment = useCallback(
+    (attachmentId: string) => {
+      setFormReport((prev) => ({
+        ...prev,
+        attachments: (prev.attachments || []).filter((att) => att.id !== attachmentId),
+      }));
+      setSaveStatusText('มีการแก้ไข (ยังไม่บันทึก)');
+      setSaveStatusTone('unsaved');
+      showToast('นำไฟล์แนบออกจากรายงานแล้ว', 'info');
+    },
+    [showToast]
+  );
+
   const ingestImageFile = useCallback(
     async (file: File, side: ImageSide) => {
       if (!file.type.startsWith('image/')) {
@@ -209,6 +315,7 @@ export default function App() {
   // Global Clipboard Paste (Ctrl+V) for quick screenshots
   useEffect(() => {
     const handlePaste = (e: ClipboardEvent) => {
+      if (viewMode !== 'editor') return;
       const items = e.clipboardData?.items;
       if (!items) return;
 
@@ -219,9 +326,17 @@ export default function App() {
 
           const current = formReportRef.current;
           let target: ImageSide = hoveredSideRef.current;
-          if (hoveredSideRef.current !== 'after' && hoveredSideRef.current !== 'idea' && !current.imgBefore) {
+          if (
+            hoveredSideRef.current !== 'after' &&
+            hoveredSideRef.current !== 'idea' &&
+            !current.imgBefore
+          ) {
             target = 'before';
-          } else if (hoveredSideRef.current !== 'before' && hoveredSideRef.current !== 'idea' && !current.imgAfter) {
+          } else if (
+            hoveredSideRef.current !== 'before' &&
+            hoveredSideRef.current !== 'idea' &&
+            !current.imgAfter
+          ) {
             target = 'after';
           }
 
@@ -234,13 +349,15 @@ export default function App() {
 
     window.addEventListener('paste', handlePaste);
     return () => window.removeEventListener('paste', handlePaste);
-  }, [ingestImageFile]);
+  }, [ingestImageFile, viewMode]);
 
-  // Close drawer or delete modal on Escape key
+  // Close preview modal, delete modal, or drawer on Escape key
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (pendingDeleteTarget) {
+        if (previewAttachment) {
+          setPreviewAttachment(null);
+        } else if (pendingDeleteTarget) {
           setPendingDeleteTarget(null);
         } else if (isDrawerOpen) {
           setIsDrawerOpen(false);
@@ -249,7 +366,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isDrawerOpen, pendingDeleteTarget]);
+  }, [isDrawerOpen, pendingDeleteTarget, previewAttachment]);
 
   const handleToggleFitMode = useCallback((side: ImageSide) => {
     setFormReport((prev) => {
@@ -259,7 +376,10 @@ export default function App() {
       if (side === 'after') {
         return { ...prev, fitAfter: prev.fitAfter === 'contain' ? 'cover' : 'contain' };
       }
-      return { ...prev, fitIdea: (prev.fitIdea || 'contain') === 'contain' ? 'cover' : 'contain' };
+      return {
+        ...prev,
+        fitIdea: (prev.fitIdea || 'contain') === 'contain' ? 'cover' : 'contain',
+      };
     });
   }, []);
 
@@ -281,6 +401,7 @@ export default function App() {
     const fresh = createEmptyReport();
     setActiveReportId(null);
     setFormReport(fresh);
+    setViewMode('editor');
     saveWorkingDraft(fresh, null);
     setSaveStatusText('พร้อมสร้างรายการใหม่');
     setSaveStatusTone('ready');
@@ -319,6 +440,9 @@ export default function App() {
         kpiMotion: current.kpiMotion.trim(),
         kpiSpace: current.kpiSpace.trim(),
         kpiSafety: current.kpiSafety.trim(),
+        kpiSaving: (current.kpiSaving || '').trim(),
+        attachments: current.attachments || [],
+        wastes: current.wastes || [],
         imgBefore: compressedBefore,
         imgAfter: compressedAfter,
         imgIdea: compressedIdea,
@@ -342,7 +466,7 @@ export default function App() {
       });
       setSaveStatusText(`บันทึกแล้ว (${timeStr})`);
       setSaveStatusTone('saved');
-      showToast('บันทึกข้อมูลรายงาน 6S ลงเว็บสำเร็จ!', 'success');
+      showToast('บันทึกข้อมูลและเอกสารแนบลงเว็บสำเร็จ!', 'success');
     } catch {
       showToast('เกิดข้อผิดพลาดในการบันทึกข้อมูล', 'warning');
     } finally {
@@ -358,36 +482,33 @@ export default function App() {
     setFormReport((prev) => ({ ...prev, showIdeaPanel: !prev.showIdeaPanel }));
   }, []);
 
-  const handleExportPng = useCallback(async () => {
-    setIsExporting(true);
-    try {
-      const current = formReportRef.current;
-      await exportSlideToPng({
-        ...current,
-        title: current.title.trim() || DEFAULT_SLIDE_TITLE,
-      });
-      showToast('ส่งออกไฟล์ภาพสไลด์ 6S (PNG ความคมชัดสูง) สำเร็จ!', 'success');
-    } catch {
-      showToast('เกิดข้อผิดพลาดในการสร้างไฟล์ PNG', 'warning');
-    } finally {
-      setIsExporting(false);
-    }
-  }, [showToast]);
+  const handleExportPng = useCallback(
+    async (reportToExport?: KaizenReport) => {
+      setIsExporting(true);
+      try {
+        const target = reportToExport || formReportRef.current;
+        await exportSlideToPng({
+          ...target,
+          title: target.title.trim() || DEFAULT_SLIDE_TITLE,
+        });
+        showToast('ส่งออกไฟล์ภาพสไลด์ 6S (PNG ความคมชัดสูง) สำเร็จ!', 'success');
+      } catch {
+        showToast('เกิดข้อผิดพลาดในการสร้างไฟล์ PNG', 'warning');
+      } finally {
+        setIsExporting(false);
+      }
+    },
+    [showToast]
+  );
 
   const handleLoadReport = useCallback(
     (id: string) => {
       const target = reports.find((r) => r.id === id);
       if (!target) return;
-      const normalized: KaizenReport = {
-        ...target,
-        showIdeaPanel:
-          typeof target.showIdeaPanel === 'boolean'
-            ? target.showIdeaPanel
-            : Boolean(target.imgIdea || target.ideaNote),
-        fitIdea: target.fitIdea || 'contain',
-      };
+      const normalized = normalizeReport(target);
       setActiveReportId(normalized.id);
       setFormReport(normalized);
+      setViewMode('editor');
       saveWorkingDraft(normalized, normalized.id);
       setIsDrawerOpen(false);
       setSaveStatusText('โหลดข้อมูลจากระบบแล้ว');
@@ -404,6 +525,8 @@ export default function App() {
       const copy: KaizenReport = {
         ...src,
         categories: [...(src.categories || [])],
+        wastes: [...(src.wastes || [])],
+        attachments: [...(src.attachments || [])],
         id: `kaizen_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         line: src.line ? `${src.line} (สำเนา)` : 'รายการสำเนา',
         updatedAt: Date.now(),
@@ -471,7 +594,7 @@ export default function App() {
 
           for (const rawItem of list) {
             if (rawItem && typeof rawItem === 'object' && 'id' in rawItem) {
-              const item = rawItem as KaizenReport;
+              const item = normalizeReport(rawItem as KaizenReport);
               if (typeof item.id === 'string' && item.id.length > 0) {
                 await dbPut(item);
                 nextMap.set(item.id, item);
@@ -499,6 +622,7 @@ export default function App() {
       <ToastContainer toasts={toasts} />
 
       <Toolbar
+        viewMode={viewMode}
         saveStatusText={saveStatusText}
         saveStatusTone={saveStatusTone}
         activeReportId={activeReportId}
@@ -508,6 +632,7 @@ export default function App() {
         showIdeaPanel={Boolean(formReport.showIdeaPanel)}
         isSaving={isSaving}
         isExporting={isExporting}
+        onChangeViewMode={setViewMode}
         onCreateNew={handleCreateNew}
         onSaveReport={() => void handleSaveReport()}
         onOpenDrawer={() => setIsDrawerOpen(true)}
@@ -517,17 +642,37 @@ export default function App() {
         onPrint={() => window.print()}
       />
 
-      <KaizenSlideCanvas
-        report={formReport}
-        onFieldChange={handleFieldChange}
-        onToggleCategory={handleToggleCategory}
-        onImageFileSelected={(file, side) => void ingestImageFile(file, side)}
-        onToggleFitMode={handleToggleFitMode}
-        onClearImage={handleClearImage}
-        onHoverSide={(side) => {
-          hoveredSideRef.current = side;
-        }}
-      />
+      {viewMode === 'editor' ? (
+        <main className="flex-1 py-4 sm:py-6 px-3 sm:px-6">
+          <KaizenSlideCanvas
+            report={formReport}
+            onFieldChange={handleFieldChange}
+            onToggleCategory={handleToggleCategory}
+            onToggleWaste={handleToggleWaste}
+            onImageFileSelected={(file, side) => void ingestImageFile(file, side)}
+            onToggleFitMode={handleToggleFitMode}
+            onClearImage={handleClearImage}
+            onHoverSide={(side) => {
+              hoveredSideRef.current = side;
+            }}
+          />
+
+          <AttachmentsPanel
+            attachments={formReport.attachments || []}
+            onAddFiles={(files) => void handleAddAttachments(files)}
+            onUpdateCategory={handleUpdateAttachmentCategory}
+            onRemoveAttachment={handleRemoveAttachment}
+            onPreviewAttachment={setPreviewAttachment}
+          />
+        </main>
+      ) : (
+        <ExecutiveSummaryView
+          reports={reports}
+          onOpenInEditor={handleLoadReport}
+          onPreviewAttachment={setPreviewAttachment}
+          onExportReportPng={(rep) => void handleExportPng(rep)}
+        />
+      )}
 
       <SavedReportsDrawer
         isOpen={isDrawerOpen}
@@ -545,6 +690,11 @@ export default function App() {
         target={pendingDeleteTarget}
         onCancel={() => setPendingDeleteTarget(null)}
         onConfirm={() => void handleConfirmDelete()}
+      />
+
+      <AttachmentPreviewModal
+        attachment={previewAttachment}
+        onClose={() => setPreviewAttachment(null)}
       />
     </div>
   );

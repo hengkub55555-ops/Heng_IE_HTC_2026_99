@@ -251,15 +251,25 @@ export function SavedReportsDrawer({
                         <h4 className="font-heading font-bold text-slate-900 text-sm sm:text-base truncate">
                           {item.line || 'ไม่ระบุชื่อไลน์การผลิต'}
                         </h4>
-                        {isCurrent && (
-                          <span className="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-700">
-                            กำลังเปิดอยู่
-                          </span>
-                        )}
+                        <div className="flex items-center gap-1 shrink-0">
+                          {item.attachments && item.attachments.length > 0 && (
+                            <span className="tabular-nums px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-100 text-violet-800">
+                              แนบ {item.attachments.length} ไฟล์
+                            </span>
+                          )}
+                          {isCurrent && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-700">
+                              กำลังเปิดอยู่
+                            </span>
+                          )}
+                        </div>
                       </div>
                       <p className="text-xs font-medium text-slate-700 truncate mt-0.5">
                         กระบวนการ:{' '}
                         <span className="text-slate-600">{item.process || '-'}</span>
+                        {item.status && (
+                          <span className="text-slate-400"> • {item.status}</span>
+                        )}
                       </p>
                       <p className="text-[11px] text-slate-500 mt-0.5">
                         ผู้รับผิดชอบ:{' '}
