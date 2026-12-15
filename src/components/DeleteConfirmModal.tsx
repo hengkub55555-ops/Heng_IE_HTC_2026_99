@@ -1,13 +1,16 @@
 import { Trash2 } from 'lucide-react';
+import { Translations } from '../i18n/translations';
 import { KaizenReport } from '../types/kaizen';
 
 interface DeleteConfirmModalProps {
+  t: Translations;
   target: KaizenReport | null;
   onCancel: () => void;
   onConfirm: () => void;
 }
 
 export function DeleteConfirmModal({
+  t,
   target,
   onCancel,
   onConfirm,
@@ -22,12 +25,11 @@ export function DeleteConfirmModal({
             <Trash2 className="w-5 h-5" />
           </div>
           <h3 className="font-heading font-bold text-lg text-slate-900">
-            ยืนยันการลบรายงาน
+            {t.drawer.deleteConfirmTitle}
           </h3>
         </div>
         <p className="text-sm text-slate-600 mb-5">
-          คุณต้องการลบรายงาน &quot;{target.line || 'ไม่ระบุชื่อไลน์'}&quot; (
-          {target.process || 'ไม่ระบุกระบวนการ'}) ออกจากระบบใช่หรือไม่?
+          {t.drawer.deleteConfirmMsg(target.projectTitle || target.line, target.process)}
         </p>
         <div className="flex justify-end gap-2.5">
           <button
@@ -35,14 +37,14 @@ export function DeleteConfirmModal({
             onClick={onCancel}
             className="px-4 py-2 text-sm font-semibold rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 cursor-pointer"
           >
-            ยกเลิก
+            {t.drawer.cancel}
           </button>
           <button
             type="button"
             onClick={onConfirm}
             className="px-4 py-2 text-sm font-semibold rounded-lg bg-rose-600 text-white hover:bg-rose-700 cursor-pointer"
           >
-            ลบรายการ
+            {t.drawer.confirmDelete}
           </button>
         </div>
       </div>

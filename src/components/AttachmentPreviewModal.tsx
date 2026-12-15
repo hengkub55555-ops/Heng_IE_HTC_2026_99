@@ -1,8 +1,10 @@
 import { useMemo } from 'react';
 import { Download, FileText, X } from 'lucide-react';
+import { Translations } from '../i18n/translations';
 import { formatFileSize, KaizenAttachment } from '../types/kaizen';
 
 interface AttachmentPreviewModalProps {
+  t: Translations;
   attachment: KaizenAttachment | null;
   onClose: () => void;
 }
@@ -28,6 +30,7 @@ function decodeDataUrlText(dataUrl: string): string | null {
 }
 
 export function AttachmentPreviewModal({
+  t,
   attachment,
   onClose,
 }: AttachmentPreviewModalProps) {
@@ -66,13 +69,13 @@ export function AttachmentPreviewModal({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="bg-[#0f294a] text-white px-5 py-3.5 flex items-center justify-between gap-3 shrink-0">
+        <div className="bg-[#003b73] text-white px-5 py-3.5 flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
             <h3 className="font-heading font-bold text-sm sm:text-base truncate">
               {attachment.name}
             </h3>
             <p className="text-xs text-slate-300 tabular-nums mt-0.5">
-              {attachment.category} • {formatFileSize(attachment.size)}
+              {attachment.category} · {formatFileSize(attachment.size)}
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -82,12 +85,12 @@ export function AttachmentPreviewModal({
               className="whitespace-nowrap px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 transition"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>ดาวน์โหลด</span>
+              <span>{t.attachments.download}</span>
             </a>
             <button
               type="button"
               onClick={onClose}
-              aria-label="ปิดหน้าต่างแสดงตัวอย่าง"
+              aria-label="Close"
               className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition cursor-pointer"
             >
               <X className="w-4 h-4" />
@@ -116,22 +119,24 @@ export function AttachmentPreviewModal({
             </pre>
           ) : (
             <div className="bg-white rounded-xl border border-slate-200 p-8 text-center max-w-md">
-              <div className="w-12 h-12 rounded-xl bg-slate-100 text-[#0f294a] flex items-center justify-center mx-auto mb-3">
+              <div className="w-12 h-12 rounded-xl bg-slate-100 text-[#003b73] flex items-center justify-center mx-auto mb-3">
                 <FileText className="w-6 h-6" />
               </div>
               <p className="font-heading font-bold text-slate-900 text-base">
-                ไม่สามารถแสดงตัวอย่างไฟล์ประเภทนี้ในเบราว์เซอร์ได้โดยตรง
+                {t.attachments.unsupportedTitle}
               </p>
               <p className="text-xs text-slate-500 mt-1 mb-4">
-                รองรับการแสดงตัวอย่างไฟล์รูปภาพ, PDF และข้อความ/CSV — คุณสามารถกดดาวน์โหลดเพื่อเปิดใช้งานด้วยโปรแกรมเฉพาะทางได้ทันที
+                {t.attachments.unsupportedDesc}
               </p>
               <a
                 href={attachment.dataUrl}
                 download={attachment.name}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0f294a] hover:bg-slate-800 text-white text-xs font-semibold transition"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#003b73] hover:bg-slate-800 text-white text-xs font-semibold transition"
               >
                 <Download className="w-4 h-4" />
-                <span>ดาวน์โหลดไฟล์ ({attachment.name})</span>
+                <span>
+                  {t.attachments.downloadFileBtn} ({attachment.name})
+                </span>
               </a>
             </div>
           )}

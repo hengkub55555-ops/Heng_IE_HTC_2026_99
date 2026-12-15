@@ -6,7 +6,9 @@ export type SaveStatusTone = 'ready' | 'saved' | 'unsaved';
 
 export type ToastType = 'success' | 'info' | 'warning';
 
-export type AppViewMode = 'editor' | 'summary';
+export type AppLanguage = 'th' | 'zh' | 'en';
+
+export type AppViewMode = 'editor' | 'summary' | 'weekly' | 'showcase';
 
 export type KaizenStatus =
   | 'แนวคิด / เสนอแนะ (Proposal)'
@@ -40,6 +42,7 @@ export interface ToastItem {
 export interface KaizenReport {
   id: string;
   title: string;
+  projectTitle?: string;
   line: string;
   process: string;
   date: string;
@@ -47,6 +50,8 @@ export interface KaizenReport {
   status?: KaizenStatus;
   problem: string;
   countermeasure: string;
+  ideaPrinciple?: string;
+  ideaSpec?: string;
   ideaNote?: string;
   kpiCt: string;
   kpiMotion: string;
@@ -91,6 +96,17 @@ export const SEVEN_WASTES: readonly string[] = [
   'Overproduction (ผลิตเกิน)',
   'Over-processing (ขั้นตอนซ้ำซ้อน)',
   'Defects (ของเสีย/ชำรุด)',
+] as const;
+
+export const ENGINEERING_PRINCIPLES: readonly string[] = [
+  'ECRS: Eliminate (กำจัดความสูญเปล่า)',
+  'ECRS: Combine (รวมขั้นตอนงาน)',
+  'ECRS: Rearrange (จัดลำดับ/ผังงานใหม่)',
+  'ECRS: Simplify (ทำให้ง่าย/ลดแรงงาน)',
+  'Gravity Flow / FIFO Automation',
+  'Poka-Yoke (ป้องกันความผิดพลาด)',
+  'Ergonomics & Motion Economy',
+  'Visual Control / Shadow Board',
 ] as const;
 
 export const KAIZEN_STATUSES: readonly KaizenStatus[] = [
@@ -164,6 +180,7 @@ export function createEmptyReport(dateStr?: string): KaizenReport {
   return {
     id: `kaizen_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     title: DEFAULT_SLIDE_TITLE,
+    projectTitle: '',
     line: '',
     process: '',
     date: today,
@@ -171,6 +188,8 @@ export function createEmptyReport(dateStr?: string): KaizenReport {
     status: 'กำลังดำเนินการ (In Progress)',
     problem: '',
     countermeasure: '',
+    ideaPrinciple: '',
+    ideaSpec: '',
     ideaNote: '',
     kpiCt: '',
     kpiMotion: '',
@@ -182,7 +201,7 @@ export function createEmptyReport(dateStr?: string): KaizenReport {
     wastes: [],
     attachments: [],
     showKpiBar: true,
-    showIdeaPanel: false,
+    showIdeaPanel: true,
     imgBefore: '',
     fitBefore: 'contain',
     imgAfter: '',

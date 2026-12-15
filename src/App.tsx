@@ -3,11 +3,15 @@ import { AttachmentPreviewModal } from './components/AttachmentPreviewModal';
 import { AttachmentsPanel } from './components/AttachmentsPanel';
 import { DeleteConfirmModal } from './components/DeleteConfirmModal';
 import { ExecutiveSummaryView } from './components/ExecutiveSummaryView';
+import { FactoryShowcaseView } from './components/FactoryShowcaseView';
 import { KaizenSlideCanvas } from './components/KaizenSlideCanvas';
 import { SavedReportsDrawer } from './components/SavedReportsDrawer';
 import { ToastContainer } from './components/ToastContainer';
 import { Toolbar } from './components/Toolbar';
+import { WeeklySummaryView } from './components/WeeklySummaryView';
+import { TRANSLATIONS } from './i18n/translations';
 import {
+  AppLanguage,
   AppViewMode,
   AttachmentCategory,
   createEmptyReport,
@@ -16,6 +20,7 @@ import {
   ImageSide,
   KaizenAttachment,
   KaizenReport,
+  KaizenStatus,
   SaveStatusTone,
   ToastItem,
   ToastType,
@@ -35,24 +40,53 @@ import {
   loadWorkingDraft,
   saveWorkingDraft,
 } from './utils/storage';
+import {
+  extractTranslatableFields,
+  translateKaizenReportFields,
+} from './utils/translateReport';
 
 const SEED_V2_KEY = 'ie_6s_kaizen_seeded_line_a_pu_foam_v1';
+const LANG_STORAGE_KEY = 'ie_6s_kaizen_lang_v1';
 const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024; // 15 MB per file
 
+function loadSavedLanguage(): AppLanguage {
+  try {
+    const raw = window.localStorage.getItem(LANG_STORAGE_KEY);
+    if (raw === 'th' || raw === 'zh' || raw === 'en') {
+      return raw;
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return 'th';
+}
+
+const SEED_PROJECT_TITLES: Record<string, string> = {
+  sample_kaizen_01: 'จัดทำ Shadow Board 30° และติดตั้งรางแขวน Tool Balancer เหนือศีรษะ (ST-04)',
+  sample_kaizen_02: 'ติดตั้ง Gravity Flow Rack 10° และป้ายสี Min-Max Kanban ข้างไลน์ (ST-01)',
+};
+
 function normalizeReport(r: KaizenReport): KaizenReport {
+  const isLineAPuFoam = r.id === LINE_A_PU_FOAM_REPORT_ID;
+  const lineADefault = isLineAPuFoam ? getLineAPuFoamReport() : null;
+
   return {
     ...createEmptyReport(r.date),
     ...r,
     title: r.title || DEFAULT_SLIDE_TITLE,
+    projectTitle:
+      r.projectTitle ??
+      (lineADefault ? lineADefault.projectTitle : SEED_PROJECT_TITLES[r.id] || ''),
     status: r.status || 'มาตรฐานแล้ว (Standardized)',
+    ideaPrinciple:
+      r.ideaPrinciple ?? (lineADefault ? lineADefault.ideaPrinciple : ''),
+    ideaSpec: r.ideaSpec ?? (lineADefault ? lineADefault.ideaSpec : ''),
     categories: Array.isArray(r.categories) ? r.categories : [],
     wastes: Array.isArray(r.wastes) ? r.wastes : [],
     attachments: Array.isArray(r.attachments) ? r.attachments : [],
     showKpiBar: typeof r.showKpiBar === 'boolean' ? r.showKpiBar : true,
     showIdeaPanel:
-      typeof r.showIdeaPanel === 'boolean'
-        ? r.showIdeaPanel
-        : Boolean(r.imgIdea || r.ideaNote),
+      typeof r.showIdeaPanel === 'boolean' ? r.showIdeaPanel : true,
     fitBefore: r.fitBefore || 'contain',
     fitAfter: r.fitAfter || 'contain',
     fitIdea: r.fitIdea || 'contain',
@@ -60,12 +94,20 @@ function normalizeReport(r: KaizenReport): KaizenReport {
 }
 
 export default function App() {
+  const [lang, setLang] = useState<AppLanguage>(() => loadSavedLanguage());
+  const t = TRANSLATIONS[lang];
+  const tRef = useRef(t);
+  tRef.current = t;
+
   const [viewMode, setViewMode] = useState<AppViewMode>('editor');
   const [reports, setReports] = useState<KaizenReport[]>([]);
   const [activeReportId, setActiveReportId] = useState<string | null>(null);
   const [formReport, setFormReport] = useState<KaizenReport>(() => createEmptyReport());
 
-  const [saveStatusText, setSaveStatusText] = useState('พร้อมใช้งาน');
+  const [saveStatusKey, setSaveStatusKey] = useState<
+    'ready' | 'unsaved' | 'savedAt' | 'loaded' | 'loadedLineA' | 'readyNew'
+  >('ready');
+  const [savedTimeStr, setSavedTimeStr] = useState('');
   const [saveStatusTone, setSaveStatusTone] = useState<SaveStatusTone>('ready');
 
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -73,12 +115,48 @@ export default function App() {
   const [previewAttachment, setPreviewAttachment] = useState<KaizenAttachment | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [isTranslating, setIsTranslating] = useState(false);
+  const [preTranslateSnapshot, setPreTranslateSnapshot] = useState<{
+    report: KaizenReport;
+    lang: AppLanguage;
+  } | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const hoveredSideRef = useRef<ImageSide>('before');
   const hasHydratedRef = useRef(false);
   const formReportRef = useRef(formReport);
   formReportRef.current = formReport;
+  const reportsRef = useRef(reports);
+  reportsRef.current = reports;
+  const langRef = useRef(lang);
+  langRef.current = lang;
+
+  const handleChangeLang = useCallback((nextLang: AppLanguage) => {
+    setLang(nextLang);
+    try {
+      window.localStorage.setItem(LANG_STORAGE_KEY, nextLang);
+    } catch {
+      // Ignore storage error
+    }
+    document.documentElement.lang = nextLang;
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
+
+  const saveStatusText =
+    saveStatusKey === 'savedAt'
+      ? `${t.toolbar.statusSavedAt} (${savedTimeStr})`
+      : saveStatusKey === 'unsaved'
+        ? t.toolbar.statusUnsaved
+        : saveStatusKey === 'loaded'
+          ? t.toolbar.statusLoaded
+          : saveStatusKey === 'loadedLineA'
+            ? t.toolbar.statusLoadedLineA
+            : saveStatusKey === 'readyNew'
+              ? t.toolbar.statusReadyNew
+              : t.toolbar.statusReady;
 
   const showToast = useCallback((message: string, type: ToastType = 'success') => {
     const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -136,7 +214,7 @@ export default function App() {
           setActiveReportId(lineAReport.id);
           setFormReport(lineAReport);
           saveWorkingDraft(lineAReport, lineAReport.id);
-          setSaveStatusText('เพิ่มและโหลดข้อมูล Line A แล้ว');
+          setSaveStatusKey('loadedLineA');
           setSaveStatusTone('saved');
           hasHydratedRef.current = true;
           return;
@@ -151,7 +229,7 @@ export default function App() {
       } else if (loadedReports.length > 0) {
         setActiveReportId(loadedReports[0].id);
         setFormReport(loadedReports[0]);
-        setSaveStatusText('โหลดข้อมูลจากระบบแล้ว');
+        setSaveStatusKey('loaded');
         setSaveStatusTone('saved');
       }
 
@@ -174,7 +252,7 @@ export default function App() {
   const handleFieldChange = useCallback(
     <K extends keyof KaizenReport>(field: K, value: KaizenReport[K]) => {
       setFormReport((prev) => ({ ...prev, [field]: value }));
-      setSaveStatusText('มีการแก้ไข (ยังไม่บันทึก)');
+      setSaveStatusKey('unsaved');
       setSaveStatusTone('unsaved');
     },
     []
@@ -188,7 +266,7 @@ export default function App() {
         : [...prev.categories, pillar];
       return { ...prev, categories: nextCategories };
     });
-    setSaveStatusText('มีการแก้ไข (ยังไม่บันทึก)');
+    setSaveStatusKey('unsaved');
     setSaveStatusTone('unsaved');
   }, []);
 
@@ -201,7 +279,7 @@ export default function App() {
         : [...currentWastes, waste];
       return { ...prev, wastes: nextWastes };
     });
-    setSaveStatusText('มีการแก้ไข (ยังไม่บันทึก)');
+    setSaveStatusKey('unsaved');
     setSaveStatusTone('unsaved');
   }, []);
 
@@ -240,16 +318,13 @@ export default function App() {
           ...prev,
           attachments: [...(prev.attachments || []), ...added],
         }));
-        setSaveStatusText('มีการแก้ไข (ยังไม่บันทึก)');
+        setSaveStatusKey('unsaved');
         setSaveStatusTone('unsaved');
-        showToast(`แนบไฟล์ ${added.length} รายการเรียบร้อย (กด "บันทึกลงเว็บ" เพื่อเก็บถาวร)`, 'success');
+        showToast(tRef.current.toasts.attachedFiles(added.length), 'success');
       }
 
       if (skippedTooLarge > 0) {
-        showToast(
-          `ข้าม ${skippedTooLarge} ไฟล์ที่มีขนาดเกิน 15 MB`,
-          'warning'
-        );
+        showToast(tRef.current.toasts.skippedLargeFiles(skippedTooLarge), 'warning');
       }
     },
     [showToast]
@@ -263,7 +338,7 @@ export default function App() {
           att.id === attachmentId ? { ...att, category } : att
         ),
       }));
-      setSaveStatusText('มีการแก้ไข (ยังไม่บันทึก)');
+      setSaveStatusKey('unsaved');
       setSaveStatusTone('unsaved');
     },
     []
@@ -275,9 +350,9 @@ export default function App() {
         ...prev,
         attachments: (prev.attachments || []).filter((att) => att.id !== attachmentId),
       }));
-      setSaveStatusText('มีการแก้ไข (ยังไม่บันทึก)');
+      setSaveStatusKey('unsaved');
       setSaveStatusTone('unsaved');
-      showToast('นำไฟล์แนบออกจากรายงานแล้ว', 'info');
+      showToast(tRef.current.toasts.removedAttachment, 'info');
     },
     [showToast]
   );
@@ -285,7 +360,7 @@ export default function App() {
   const ingestImageFile = useCallback(
     async (file: File, side: ImageSide) => {
       if (!file.type.startsWith('image/')) {
-        showToast('กรุณาเลือกไฟล์รูปภาพเท่านั้น (JPG, PNG, WebP)', 'warning');
+        showToast(tRef.current.toasts.onlyImagesAllowed, 'warning');
         return;
       }
       try {
@@ -296,17 +371,17 @@ export default function App() {
           if (side === 'after') return { ...prev, imgAfter: compressed };
           return { ...prev, imgIdea: compressed, showIdeaPanel: true };
         });
-        setSaveStatusText('มีการแก้ไข (ยังไม่บันทึก)');
+        setSaveStatusKey('unsaved');
         setSaveStatusTone('unsaved');
         const sideLabel =
           side === 'before'
-            ? 'ก่อนปรับปรุง'
+            ? tRef.current.slide.beforeBadge
             : side === 'after'
-              ? 'หลังปรับปรุง'
-              : 'แนวคิด / ผังอ้างอิง';
-        showToast(`อัปโหลดและปรับขนาดรูป${sideLabel}เรียบร้อย`, 'success');
+              ? tRef.current.slide.afterBadge
+              : tRef.current.slide.ideaBadge;
+        showToast(tRef.current.toasts.imageUploaded(sideLabel), 'success');
       } catch {
-        showToast('ไม่สามารถอ่านไฟล์รูปภาพได้', 'warning');
+        showToast(tRef.current.toasts.imageReadError, 'warning');
       }
     },
     [showToast]
@@ -390,9 +465,9 @@ export default function App() {
         if (side === 'after') return { ...prev, imgAfter: '', fitAfter: 'contain' };
         return { ...prev, imgIdea: '', fitIdea: 'contain' };
       });
-      setSaveStatusText('มีการแก้ไข (ยังไม่บันทึก)');
+      setSaveStatusKey('unsaved');
       setSaveStatusTone('unsaved');
-      showToast('ลบรูปภาพเรียบร้อย', 'info');
+      showToast(tRef.current.toasts.imageRemoved, 'info');
     },
     [showToast]
   );
@@ -401,12 +476,99 @@ export default function App() {
     const fresh = createEmptyReport();
     setActiveReportId(null);
     setFormReport(fresh);
+    setPreTranslateSnapshot(null);
     setViewMode('editor');
     saveWorkingDraft(fresh, null);
-    setSaveStatusText('พร้อมสร้างรายการใหม่');
+    setSaveStatusKey('readyNew');
     setSaveStatusTone('ready');
-    showToast('เปิดหน้ากระดาษใหม่เรียบร้อย', 'info');
+    showToast(tRef.current.toasts.newPageOpened, 'info');
   }, [showToast]);
+
+  const handleUseShowcaseTemplate = useCallback(
+    (template: KaizenReport) => {
+      const freshFromTemplate: KaizenReport = {
+        ...normalizeReport(template),
+        id: `kaizen_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        updatedAt: Date.now(),
+      };
+      setActiveReportId(null);
+      setFormReport(freshFromTemplate);
+      setPreTranslateSnapshot(null);
+      setViewMode('editor');
+      saveWorkingDraft(freshFromTemplate, null);
+      setSaveStatusKey('unsaved');
+      setSaveStatusTone('unsaved');
+      showToast(
+        tRef.current.toasts.loadedTemplate(
+          template.projectTitle || template.line || template.title
+        ),
+        'success'
+      );
+    },
+    [showToast]
+  );
+
+  const handleTranslateFormContent = useCallback(
+    async (targetLang: AppLanguage) => {
+      const current = formReportRef.current;
+      const fields = extractTranslatableFields(current);
+      if (Object.keys(fields).length === 0) {
+        handleChangeLang(targetLang);
+        showToast(TRANSLATIONS[targetLang].toasts.translateEmpty, 'info');
+        return;
+      }
+
+      setIsTranslating(true);
+      try {
+        setPreTranslateSnapshot((prev) =>
+          prev || {
+            report: current,
+            lang: langRef.current,
+          }
+        );
+
+        const { report: translatedReport } = await translateKaizenReportFields(
+          current,
+          targetLang
+        );
+
+        setFormReport(translatedReport);
+        handleChangeLang(targetLang);
+        setSaveStatusKey('unsaved');
+        setSaveStatusTone('unsaved');
+
+        const langDisplay =
+          targetLang === 'th'
+            ? 'ภาษาไทย (TH)'
+            : targetLang === 'zh'
+              ? '中文 (ZH)'
+              : 'English (EN)';
+        showToast(
+          TRANSLATIONS[targetLang].toasts.translatedSuccess(langDisplay),
+          'success'
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unknown error';
+        showToast(tRef.current.toasts.translateError(msg), 'warning');
+      } finally {
+        setIsTranslating(false);
+      }
+    },
+    [handleChangeLang, showToast]
+  );
+
+  const handleRevertTranslation = useCallback(() => {
+    if (!preTranslateSnapshot) return;
+    setFormReport(preTranslateSnapshot.report);
+    handleChangeLang(preTranslateSnapshot.lang);
+    setPreTranslateSnapshot(null);
+    setSaveStatusKey('unsaved');
+    setSaveStatusTone('unsaved');
+    showToast(
+      TRANSLATIONS[preTranslateSnapshot.lang].toasts.revertedOriginal,
+      'info'
+    );
+  }, [handleChangeLang, preTranslateSnapshot, showToast]);
 
   const handleSaveReport = useCallback(async () => {
     setIsSaving(true);
@@ -432,6 +594,7 @@ export default function App() {
         ...current,
         id: recordId,
         title: current.title.trim() || DEFAULT_SLIDE_TITLE,
+        projectTitle: (current.projectTitle || '').trim(),
         line: current.line.trim(),
         process: current.process.trim(),
         date: current.date.trim(),
@@ -441,6 +604,9 @@ export default function App() {
         kpiSpace: current.kpiSpace.trim(),
         kpiSafety: current.kpiSafety.trim(),
         kpiSaving: (current.kpiSaving || '').trim(),
+        ideaPrinciple: (current.ideaPrinciple || '').trim(),
+        ideaSpec: (current.ideaSpec || '').trim(),
+        ideaNote: (current.ideaNote || '').trim(),
         attachments: current.attachments || [],
         wastes: current.wastes || [],
         imgBefore: compressedBefore,
@@ -460,19 +626,23 @@ export default function App() {
       });
 
       saveWorkingDraft(record, record.id);
-      const timeStr = new Date().toLocaleTimeString('th-TH', {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-      setSaveStatusText(`บันทึกแล้ว (${timeStr})`);
+      const timeStr = new Date().toLocaleTimeString(
+        lang === 'zh' ? 'zh-CN' : lang === 'en' ? 'en-US' : 'th-TH',
+        {
+          hour: '2-digit',
+          minute: '2-digit',
+        }
+      );
+      setSavedTimeStr(timeStr);
+      setSaveStatusKey('savedAt');
       setSaveStatusTone('saved');
-      showToast('บันทึกข้อมูลและเอกสารแนบลงเว็บสำเร็จ!', 'success');
+      showToast(tRef.current.toasts.savedSuccess, 'success');
     } catch {
-      showToast('เกิดข้อผิดพลาดในการบันทึกข้อมูล', 'warning');
+      showToast(tRef.current.toasts.saveError, 'warning');
     } finally {
       setIsSaving(false);
     }
-  }, [activeReportId, showToast]);
+  }, [activeReportId, lang, showToast]);
 
   const handleToggleKpiBar = useCallback(() => {
     setFormReport((prev) => ({ ...prev, showKpiBar: !prev.showKpiBar }));
@@ -483,22 +653,25 @@ export default function App() {
   }, []);
 
   const handleExportPng = useCallback(
-    async (reportToExport?: KaizenReport) => {
+    async (reportToExport?: KaizenReport, exportLang?: AppLanguage) => {
       setIsExporting(true);
       try {
         const target = reportToExport || formReportRef.current;
-        await exportSlideToPng({
-          ...target,
-          title: target.title.trim() || DEFAULT_SLIDE_TITLE,
-        });
-        showToast('ส่งออกไฟล์ภาพสไลด์ 6S (PNG ความคมชัดสูง) สำเร็จ!', 'success');
+        await exportSlideToPng(
+          {
+            ...target,
+            title: target.title.trim() || DEFAULT_SLIDE_TITLE,
+          },
+          exportLang || lang
+        );
+        showToast(tRef.current.toasts.exportPngSuccess, 'success');
       } catch {
-        showToast('เกิดข้อผิดพลาดในการสร้างไฟล์ PNG', 'warning');
+        showToast(tRef.current.toasts.exportPngError, 'warning');
       } finally {
         setIsExporting(false);
       }
     },
-    [showToast]
+    [lang, showToast]
   );
 
   const handleLoadReport = useCallback(
@@ -508,14 +681,55 @@ export default function App() {
       const normalized = normalizeReport(target);
       setActiveReportId(normalized.id);
       setFormReport(normalized);
+      setPreTranslateSnapshot(null);
       setViewMode('editor');
       saveWorkingDraft(normalized, normalized.id);
       setIsDrawerOpen(false);
-      setSaveStatusText('โหลดข้อมูลจากระบบแล้ว');
+      setSaveStatusKey('loaded');
       setSaveStatusTone('saved');
-      showToast(`เปิดรายงาน "${normalized.line || 'ไม่ระบุชื่อไลน์'}" เรียบร้อย`, 'success');
+      showToast(
+        tRef.current.toasts.loadedReport(
+          normalized.projectTitle || normalized.line || tRef.current.drawer.untitledLine
+        ),
+        'success'
+      );
     },
     [reports, showToast]
+  );
+
+  const handleUpdateReportStatus = useCallback(
+    async (id: string, nextStatus: KaizenStatus) => {
+      const target = reportsRef.current.find((r) => r.id === id);
+      if (!target || target.status === nextStatus) return;
+
+      const updated: KaizenReport = {
+        ...target,
+        status: nextStatus,
+        updatedAt: Date.now(),
+      };
+
+      await dbPut(updated);
+      setReports((prev) =>
+        prev
+          .map((r) => (r.id === id ? updated : r))
+          .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+      );
+
+      if (activeReportId === id) {
+        setFormReport((prev) => {
+          const nextForm = {
+            ...prev,
+            status: nextStatus,
+            updatedAt: updated.updatedAt,
+          };
+          saveWorkingDraft(nextForm, id);
+          return nextForm;
+        });
+      }
+
+      showToast(tRef.current.toasts.statusUpdated, 'success');
+    },
+    [activeReportId, showToast]
   );
 
   const handleDuplicateReport = useCallback(
@@ -528,13 +742,14 @@ export default function App() {
         wastes: [...(src.wastes || [])],
         attachments: [...(src.attachments || [])],
         id: `kaizen_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        line: src.line ? `${src.line} (สำเนา)` : 'รายการสำเนา',
+        projectTitle: src.projectTitle ? `${src.projectTitle} (Copy)` : '',
+        line: src.line ? `${src.line} (Copy)` : 'Copy',
         updatedAt: Date.now(),
       };
 
       await dbPut(copy);
       setReports((prev) => [copy, ...prev]);
-      showToast('ทำสำเนารายงานเรียบร้อยแล้ว', 'success');
+      showToast(tRef.current.toasts.duplicated, 'success');
     },
     [reports, showToast]
   );
@@ -554,16 +769,16 @@ export default function App() {
     setReports((prev) => prev.filter((r) => r.id !== id));
     if (activeReportId === id) {
       setActiveReportId(null);
-      setSaveStatusText('มีการแก้ไข (ยังไม่บันทึก)');
+      setSaveStatusKey('unsaved');
       setSaveStatusTone('unsaved');
     }
     setPendingDeleteTarget(null);
-    showToast('ลบรายการออกจากระบบแล้ว', 'info');
+    showToast(tRef.current.toasts.deleted, 'info');
   }, [activeReportId, pendingDeleteTarget, showToast]);
 
   const handleExportBackupJson = useCallback(() => {
     if (reports.length === 0) {
-      showToast('ยังไม่มีข้อมูลสำหรับส่งออก', 'warning');
+      showToast(tRef.current.toasts.noBackupData, 'warning');
       return;
     }
     const blob = new Blob([JSON.stringify(reports, null, 2)], {
@@ -575,7 +790,7 @@ export default function App() {
     a.download = `6S_Kaizen_IE_Backup_${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast(`ส่งออกไฟล์สำรองข้อมูล ${reports.length} รายการเรียบร้อย`, 'success');
+    showToast(tRef.current.toasts.exportedJson(reports.length), 'success');
   }, [reports, showToast]);
 
   const handleImportBackupJson = useCallback(
@@ -607,9 +822,9 @@ export default function App() {
             (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)
           );
           setReports(merged);
-          showToast(`กู้คืนข้อมูลสำเร็จ ${count} รายการ!`, 'success');
+          showToast(tRef.current.toasts.restoredJson(count), 'success');
         } catch {
-          showToast('รูปแบบไฟล์ JSON ไม่ถูกต้อง', 'warning');
+          showToast(tRef.current.toasts.invalidJson, 'warning');
         }
       };
       reader.readAsText(file);
@@ -622,16 +837,22 @@ export default function App() {
       <ToastContainer toasts={toasts} />
 
       <Toolbar
+        lang={lang}
+        t={t}
         viewMode={viewMode}
         saveStatusText={saveStatusText}
         saveStatusTone={saveStatusTone}
         activeReportId={activeReportId}
+        projectTitle={formReport.projectTitle || ''}
         lineName={formReport.line}
         savedCount={reports.length}
         showKpiBar={formReport.showKpiBar}
         showIdeaPanel={Boolean(formReport.showIdeaPanel)}
         isSaving={isSaving}
         isExporting={isExporting}
+        isTranslating={isTranslating}
+        onChangeLang={handleChangeLang}
+        onTranslateContent={(targetLang) => void handleTranslateFormContent(targetLang)}
         onChangeViewMode={setViewMode}
         onCreateNew={handleCreateNew}
         onSaveReport={() => void handleSaveReport()}
@@ -645,7 +866,15 @@ export default function App() {
       {viewMode === 'editor' ? (
         <main className="flex-1 py-4 sm:py-6 px-3 sm:px-6">
           <KaizenSlideCanvas
+            lang={lang}
+            t={t}
             report={formReport}
+            isTranslating={isTranslating}
+            hasOriginalSnapshot={Boolean(preTranslateSnapshot)}
+            onTranslateAllContent={(targetLang) =>
+              void handleTranslateFormContent(targetLang)
+            }
+            onRevertTranslation={handleRevertTranslation}
             onFieldChange={handleFieldChange}
             onToggleCategory={handleToggleCategory}
             onToggleWaste={handleToggleWaste}
@@ -658,6 +887,7 @@ export default function App() {
           />
 
           <AttachmentsPanel
+            t={t}
             attachments={formReport.attachments || []}
             onAddFiles={(files) => void handleAddAttachments(files)}
             onUpdateCategory={handleUpdateAttachmentCategory}
@@ -665,16 +895,53 @@ export default function App() {
             onPreviewAttachment={setPreviewAttachment}
           />
         </main>
-      ) : (
+      ) : viewMode === 'summary' ? (
         <ExecutiveSummaryView
+          lang={lang}
+          t={t}
           reports={reports}
           onOpenInEditor={handleLoadReport}
           onPreviewAttachment={setPreviewAttachment}
-          onExportReportPng={(rep) => void handleExportPng(rep)}
+          onExportReportPng={(rep, exportLang) => void handleExportPng(rep, exportLang)}
+        />
+      ) : viewMode === 'weekly' ? (
+        <WeeklySummaryView
+          lang={lang}
+          t={t}
+          reports={reports}
+          onOpenInEditor={handleLoadReport}
+          onUpdateReportStatus={(id, nextStatus) =>
+            void handleUpdateReportStatus(id, nextStatus)
+          }
+          onCreateNew={handleCreateNew}
+        />
+      ) : (
+        <FactoryShowcaseView
+          lang={lang}
+          t={t}
+          onUseAsTemplate={handleUseShowcaseTemplate}
+          onExportCasePng={(rep) => void handleExportPng(rep)}
+          onGoCreateNew={handleCreateNew}
+          onGoSummary={() => setViewMode('summary')}
         />
       )}
 
+      <footer className="no-print py-4 px-4 sm:px-6 border-t border-sky-200/70 bg-white/75 backdrop-blur-xs">
+        <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-600">
+          <div className="flex items-center gap-2 font-heading font-semibold text-[#003b73]">
+            <span className="font-extrabold text-[#005aaa]">Haier</span>
+            <span className="text-slate-300" aria-hidden="true">·</span>
+            <span>Haier Thailand</span>
+            <span className="text-slate-300" aria-hidden="true">·</span>
+            <span>{t.footerLeft}</span>
+          </div>
+          <p className="text-slate-500">{t.footerRight}</p>
+        </div>
+      </footer>
+
       <SavedReportsDrawer
+        lang={lang}
+        t={t}
         isOpen={isDrawerOpen}
         reports={reports}
         activeReportId={activeReportId}
@@ -687,12 +954,14 @@ export default function App() {
       />
 
       <DeleteConfirmModal
+        t={t}
         target={pendingDeleteTarget}
         onCancel={() => setPendingDeleteTarget(null)}
         onConfirm={() => void handleConfirmDelete()}
       />
 
       <AttachmentPreviewModal
+        t={t}
         attachment={previewAttachment}
         onClose={() => setPreviewAttachment(null)}
       />

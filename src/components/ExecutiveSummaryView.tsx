@@ -8,28 +8,42 @@ import {
   ChevronRight,
   Eye,
   FileText,
+  Languages,
   Layers,
+  Loader2,
   Maximize2,
   Paperclip,
   PenSquare,
   Presentation,
+  RotateCcw,
   Search,
   ShieldCheck,
   X,
 } from 'lucide-react';
 import {
+  localizeSixS,
+  localizeStatus,
+  localizeWaste,
+  TRANSLATIONS,
+  Translations,
+} from '../i18n/translations';
+import {
+  AppLanguage,
   KAIZEN_STATUSES,
   KaizenAttachment,
   KaizenReport,
   SEVEN_WASTES,
   SIX_S_PILLARS,
 } from '../types/kaizen';
+import { translateKaizenReportFields } from '../utils/translateReport';
 
 interface ExecutiveSummaryViewProps {
+  lang: AppLanguage;
+  t: Translations;
   reports: KaizenReport[];
   onOpenInEditor: (id: string) => void;
   onPreviewAttachment: (attachment: KaizenAttachment) => void;
-  onExportReportPng: (report: KaizenReport) => void;
+  onExportReportPng: (report: KaizenReport, exportLang?: AppLanguage) => void;
 }
 
 function getStatusBadgeStyle(status?: string): string {
@@ -46,6 +60,8 @@ function getStatusBadgeStyle(status?: string): string {
 }
 
 export function ExecutiveSummaryView({
+  lang,
+  t,
   reports,
   onOpenInEditor,
   onPreviewAttachment,
@@ -56,6 +72,11 @@ export function ExecutiveSummaryView({
   const [statusFilter, setStatusFilter] = useState('');
   const [presentingIndex, setPresentingIndex] = useState<number | null>(null);
   const [zoomedImage, setZoomedImage] = useState<{ src: string; label: string } | null>(null);
+  const [translatedSlides, setTranslatedSlides] = useState<
+    Record<string, { report: KaizenReport; lang: AppLanguage }>
+  >({});
+  const [isTranslatingSlide, setIsTranslatingSlide] = useState(false);
+  const [slideTranslateError, setSlideTranslateError] = useState<string | null>(null);
 
   const filteredReports = useMemo(() => {
     const kw = searchTerm.trim().toLowerCase();
@@ -63,12 +84,16 @@ export function ExecutiveSummaryView({
       const matchText =
         !kw ||
         [
+          item.projectTitle || '',
           item.title,
           item.line,
           item.process,
           item.owner,
           item.problem,
           item.countermeasure,
+          item.ideaPrinciple || '',
+          item.ideaSpec || '',
+          item.ideaNote || '',
           item.result,
           item.kpiCt,
           item.kpiSaving || '',
@@ -138,26 +163,67 @@ export function ExecutiveSummaryView({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [presentingIndex, filteredReports.length, zoomedImage]);
 
-  const currentSlideReport =
+  const baseSlideReport =
     presentingIndex !== null && filteredReports[presentingIndex]
       ? filteredReports[presentingIndex]
       : null;
 
+  const translatedSlideEntry = baseSlideReport
+    ? translatedSlides[baseSlideReport.id]
+    : undefined;
+  const currentSlideReport = translatedSlideEntry?.report || baseSlideReport;
+  const deckLang: AppLanguage = translatedSlideEntry?.lang || lang;
+  const deckT = TRANSLATIONS[deckLang];
+
+  const handleTranslateSlide = async (targetLang: AppLanguage) => {
+    if (!baseSlideReport || isTranslatingSlide) return;
+    setIsTranslatingSlide(true);
+    setSlideTranslateError(null);
+    try {
+      const { report: translated } = await translateKaizenReportFields(
+        baseSlideReport,
+        targetLang
+      );
+      setTranslatedSlides((prev) => ({
+        ...prev,
+        [baseSlideReport.id]: { report: translated, lang: targetLang },
+      }));
+    } catch (err) {
+      setSlideTranslateError(
+        err instanceof Error ? err.message : 'Translation failed'
+      );
+    } finally {
+      setIsTranslatingSlide(false);
+    }
+  };
+
+  const handleRevertSlide = () => {
+    if (!baseSlideReport) return;
+    setSlideTranslateError(null);
+    setTranslatedSlides((prev) => {
+      const next = { ...prev };
+      delete next[baseSlideReport.id];
+      return next;
+    });
+  };
+
   return (
     <main className="flex-1 py-5 px-3 sm:px-6 max-w-[1440px] w-full mx-auto space-y-5">
-      {/* Executive Header Banner */}
-      <div className="bg-[#0f294a] text-white rounded-2xl px-5 py-4 sm:px-6 sm:py-5 border border-[#0f294a] shadow-md flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      {/* Executive Header Banner - Haier Thailand */}
+      <div className="haier-header-bg text-white rounded-2xl px-5 py-4 sm:px-6 sm:py-5 border border-[#005aaa] border-b-2 border-b-[#00a0e9]/70 shadow-md flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-sky-200 text-xs font-heading font-semibold uppercase tracking-wider">
-            <Award className="w-4 h-4 text-amber-300" />
-            <span>IE Kaizen Portfolio &amp; Executive Presentation</span>
+          <div className="flex flex-wrap items-center gap-2 text-sky-200 text-xs font-heading font-semibold">
+            <Award className="w-4 h-4 text-[#00a0e9]" />
+            <span className="text-white font-bold">Haier Thailand</span>
+            <span aria-hidden="true">·</span>
+            <span>{t.brandLockup}</span>
+            <span aria-hidden="true">·</span>
+            <span>{t.summary.kicker}</span>
           </div>
-          <h2 className="font-heading font-bold text-xl sm:text-2xl mt-1">
-            สรุปผลงานการปรับปรุงกิจกรรม 6ส และวิศวกรรมอุตสาหการ (IE Summary)
+          <h2 className="font-heading font-bold text-xl sm:text-2xl mt-1 text-balance">
+            {t.summary.title}
           </h2>
-          <p className="text-xs sm:text-sm text-slate-300 mt-1">
-            รวบรวมตัวชี้วัดเชิงปริมาณ ความสูญเปล่า 7 ประการ เอกสารวิศวกรรมแนบ และโหมดนำเสนอสไลด์แบบครบมิติ
-          </p>
+          <p className="text-xs sm:text-sm text-sky-100/90 mt-1">{t.summary.subtitle}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -168,7 +234,7 @@ export function ExecutiveSummaryView({
             className="whitespace-nowrap px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-heading font-bold text-sm flex items-center gap-2 shadow-sm transition cursor-pointer"
           >
             <Presentation className="w-4 h-4" />
-            <span>เริ่มนำเสนอเต็มจอ ({filteredReports.length} สไลด์)</span>
+            <span>{t.summary.presentAllBtn(filteredReports.length)}</span>
           </button>
         </div>
       </div>
@@ -177,21 +243,21 @@ export function ExecutiveSummaryView({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div className="bg-white rounded-xl border border-slate-200 p-4">
           <div className="flex items-center justify-between text-slate-500 text-xs font-heading font-semibold">
-            <span>โครงการ Kaizen ที่บันทึก</span>
-            <Layers className="w-4 h-4 text-[#0f294a]" />
+            <span>{t.summary.cardTotalTitle}</span>
+            <Layers className="w-4 h-4 text-[#003b73]" />
           </div>
           <p className="tabular-nums font-heading font-bold text-2xl text-slate-900 mt-1.5">
             {metrics.total}{' '}
-            <span className="text-sm font-medium text-slate-500">รายการ</span>
+            <span className="text-sm font-medium text-slate-500">{t.summary.cardTotalUnit}</span>
           </p>
           <p className="tabular-nums text-xs text-slate-500 mt-1">
-            ครอบคลุม {metrics.uniqueLines} สายการผลิต / พื้นที่งาน
+            {t.summary.cardTotalSub(metrics.uniqueLines)}
           </p>
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 p-4">
           <div className="flex items-center justify-between text-slate-500 text-xs font-heading font-semibold">
-            <span>กำหนดเป็นมาตรฐานแล้ว</span>
+            <span>{t.summary.cardStdTitle}</span>
             <ShieldCheck className="w-4 h-4 text-emerald-600" />
           </div>
           <p className="tabular-nums font-heading font-bold text-2xl text-emerald-700 mt-1.5">
@@ -200,48 +266,44 @@ export function ExecutiveSummaryView({
               / {metrics.total} ({metrics.standardizedPct}%)
             </span>
           </p>
-          <p className="text-xs text-slate-500 mt-1">
-            สถานะ Standardized พร้อมขยายผลหน้างาน
-          </p>
+          <p className="text-xs text-slate-500 mt-1">{t.summary.cardStdSub}</p>
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 p-4">
           <div className="flex items-center justify-between text-slate-500 text-xs font-heading font-semibold">
-            <span>มิติการลด 7 Wastes</span>
+            <span>{t.summary.cardWasteTitle}</span>
             <CheckCircle2 className="w-4 h-4 text-blue-600" />
           </div>
           <p className="tabular-nums font-heading font-bold text-2xl text-blue-700 mt-1.5">
             {metrics.wasteCounts.filter((w) => w.count > 0).length}{' '}
-            <span className="text-sm font-medium text-slate-500">/ 7 ประเภท</span>
+            <span className="text-sm font-medium text-slate-500">{t.summary.cardWasteUnit}</span>
           </p>
           <p className="text-xs text-slate-500 mt-1 truncate">
-            เด่นสุด:{' '}
+            {t.summary.cardWasteTop}{' '}
             {metrics.wasteCounts[0]?.count > 0
-              ? metrics.wasteCounts[0].name
-              : 'ยังไม่ได้ระบุ Waste'}
+              ? localizeWaste(metrics.wasteCounts[0].name, lang)
+              : t.summary.cardWasteNone}
           </p>
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 p-4">
           <div className="flex items-center justify-between text-slate-500 text-xs font-heading font-semibold">
-            <span>เอกสารแนบวิศวกรรม</span>
+            <span>{t.summary.cardAttachTitle}</span>
             <Paperclip className="w-4 h-4 text-violet-600" />
           </div>
           <p className="tabular-nums font-heading font-bold text-2xl text-violet-700 mt-1.5">
             {metrics.totalAttachments}{' '}
-            <span className="text-sm font-medium text-slate-500">ไฟล์</span>
+            <span className="text-sm font-medium text-slate-500">{t.summary.cardAttachUnit}</span>
           </p>
-          <p className="text-xs text-slate-500 mt-1">
-            CAD, PDF, Time Study และ SOP ประกอบรายงาน
-          </p>
+          <p className="text-xs text-slate-500 mt-1">{t.summary.cardAttachSub}</p>
         </div>
       </div>
 
       {/* 2-Column Dimension Charts: 6S Pillars & 7 Wastes */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5">
-          <h3 className="font-heading font-bold text-sm sm:text-base text-[#0f294a] mb-3">
-            สัดส่วนการปรับปรุงตามเสาหลัก 6ส (6S Pillars Coverage)
+          <h3 className="font-heading font-bold text-sm sm:text-base text-[#003b73] mb-3">
+            {t.summary.chartSixSTitle}
           </h3>
           <div className="space-y-2.5">
             {metrics.pillarCounts.map((item) => {
@@ -250,14 +312,16 @@ export function ExecutiveSummaryView({
               return (
                 <div key={item.name} className="space-y-1">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-slate-700">{item.name}</span>
-                    <span className="tabular-nums font-bold text-[#0f294a]">
-                      {item.count} โครงการ ({pct}%)
+                    <span className="font-semibold text-slate-700">
+                      {localizeSixS(item.name, lang)}
+                    </span>
+                    <span className="tabular-nums font-bold text-[#003b73]">
+                      {item.count} {t.summary.projectsUnit} ({pct}%)
                     </span>
                   </div>
                   <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-[#0f294a] transition-all duration-300"
+                      className="h-full rounded-full bg-[#003b73] transition-all duration-300"
                       style={{ width: `${pct}%` }}
                     />
                   </div>
@@ -268,8 +332,8 @@ export function ExecutiveSummaryView({
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5">
-          <h3 className="font-heading font-bold text-sm sm:text-base text-[#0f294a] mb-3">
-            ความสูญเปล่า 7 ประการที่ลดได้ (7 Wastes Eliminated)
+          <h3 className="font-heading font-bold text-sm sm:text-base text-[#003b73] mb-3">
+            {t.summary.chartWastesTitle}
           </h3>
           <div className="space-y-2.5">
             {metrics.wasteCounts.map((item) => {
@@ -278,9 +342,11 @@ export function ExecutiveSummaryView({
               return (
                 <div key={item.name} className="space-y-1">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-slate-700">{item.name}</span>
+                    <span className="font-semibold text-slate-700">
+                      {localizeWaste(item.name, lang)}
+                    </span>
                     <span className="tabular-nums font-bold text-emerald-700">
-                      {item.count} โครงการ ({pct}%)
+                      {item.count} {t.summary.projectsUnit} ({pct}%)
                     </span>
                   </div>
                   <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
@@ -301,11 +367,9 @@ export function ExecutiveSummaryView({
         <div className="p-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
             <h3 className="font-heading font-bold text-base text-slate-900">
-              ตารางสรุปผลงานและเอกสารอ้างอิงทุกโครงการ
+              {t.summary.tableTitle}
             </h3>
-            <p className="text-xs text-slate-500">
-              คลิก &quot;นำเสนอ&quot; เพื่อเปิดสไลด์แบบเต็มจอ หรือเปิดดูเอกสารวิศวกรรมที่แนบไว้ได้ทันที
-            </p>
+            <p className="text-xs text-slate-500">{t.summary.tableSubtitle}</p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -315,7 +379,7 @@ export function ExecutiveSummaryView({
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="ค้นหาไลน์, กระบวนการ, KPI..."
+                placeholder={t.summary.searchPlaceholder}
                 className="w-full pl-9 pr-3 py-1.5 text-xs sm:text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
               />
             </div>
@@ -323,13 +387,13 @@ export function ExecutiveSummaryView({
             <select
               value={pillarFilter}
               onChange={(e) => setPillarFilter(e.target.value)}
-              aria-label="กรองตามหมวด 6ส"
+              aria-label={t.summary.allSixS}
               className="px-3 py-1.5 text-xs sm:text-sm border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500 outline-none"
             >
-              <option value="">ทุกหมวดหมู่ 6ส</option>
+              <option value="">{t.summary.allSixS}</option>
               {SIX_S_PILLARS.map((p) => (
                 <option key={p} value={p}>
-                  {p}
+                  {localizeSixS(p, lang)}
                 </option>
               ))}
             </select>
@@ -337,13 +401,13 @@ export function ExecutiveSummaryView({
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              aria-label="กรองตามสถานะ"
+              aria-label={t.summary.allStatuses}
               className="px-3 py-1.5 text-xs sm:text-sm border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500 outline-none"
             >
-              <option value="">ทุกสถานะโครงการ</option>
+              <option value="">{t.summary.allStatuses}</option>
               {KAIZEN_STATUSES.map((st) => (
                 <option key={st} value={st}>
-                  {st}
+                  {localizeStatus(st, lang)}
                 </option>
               ))}
             </select>
@@ -353,11 +417,9 @@ export function ExecutiveSummaryView({
         {filteredReports.length === 0 ? (
           <div className="p-10 text-center">
             <p className="font-heading font-bold text-slate-700 text-base">
-              ไม่พบรายการโครงการตามเงื่อนไขที่กรอง
+              {t.summary.emptyTitle}
             </p>
-            <p className="text-xs text-slate-500 mt-1">
-              ลองล้างตัวกรองหรือกลับไปสร้างและบันทึกรายงานใหม่ในโหมดแก้ไข
-            </p>
+            <p className="text-xs text-slate-500 mt-1">{t.summary.emptySubtitle}</p>
           </div>
         ) : (
           <div className="divide-y divide-slate-200">
@@ -383,7 +445,7 @@ export function ExecutiveSummaryView({
                         />
                       ) : (
                         <div className="w-full h-full flex items-center justify-center text-[10px] text-slate-400">
-                          ไม่มีรูป
+                          {t.slide.noPhotoText}
                         </div>
                       )}
                     </div>
@@ -401,7 +463,7 @@ export function ExecutiveSummaryView({
                         />
                       ) : (
                         <div className="w-full h-full flex items-center justify-center text-[10px] text-slate-400">
-                          ไม่มีรูป
+                          {t.slide.noPhotoText}
                         </div>
                       )}
                     </div>
@@ -424,20 +486,28 @@ export function ExecutiveSummaryView({
                   <div className="flex-1 min-w-0 space-y-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <h4 className="font-heading font-bold text-slate-900 text-base">
-                        {item.line || 'ไม่ระบุไลน์การผลิต'} — {item.process || 'ไม่ระบุกระบวนการ'}
+                        {item.projectTitle
+                          ? item.projectTitle
+                          : `${item.line || t.drawer.untitledLine} — ${item.process || '-'}`}
                       </h4>
                       <span
-                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${getStatusBadgeStyle(
+                        className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${getStatusBadgeStyle(
                           item.status
                         )}`}
                       >
-                        {item.status || 'กำลังดำเนินการ (In Progress)'}
+                        {localizeStatus(item.status || 'กำลังดำเนินการ (In Progress)', lang)}
                       </span>
                     </div>
 
                     <p className="text-xs text-slate-600">
-                      <strong className="text-slate-800">{item.title}</strong> • ผู้รับผิดชอบ:{' '}
-                      <strong className="text-slate-800">{item.owner || '-'}</strong> • วันที่:{' '}
+                      <strong className="text-[#003b73]">
+                        {item.line || t.drawer.untitledLine}
+                      </strong>{' '}
+                      · {item.process || '-'} ·{' '}
+                      <span className="text-slate-700">{item.title}</span> ·{' '}
+                      {t.drawer.ownerPrefix}{' '}
+                      <strong className="text-slate-800">{item.owner || '-'}</strong> ·{' '}
+                      {t.drawer.datePrefix}{' '}
                       <span className="tabular-nums">{item.date || '-'}</span>
                     </p>
 
@@ -445,7 +515,7 @@ export function ExecutiveSummaryView({
                       {item.result || item.countermeasure || item.problem || '-'}
                     </p>
 
-                    {/* Quantitative KPI Pills + 6S + Attachments */}
+                    {/* Quantitative KPI Tags + 6S + Attachments */}
                     <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                       {item.kpiCt && (
                         <span className="tabular-nums px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-semibold">
@@ -454,20 +524,25 @@ export function ExecutiveSummaryView({
                       )}
                       {item.kpiMotion && (
                         <span className="tabular-nums px-2 py-0.5 rounded-md bg-sky-50 text-sky-800 border border-sky-200 text-[11px] font-semibold">
-                          ระยะทาง: {item.kpiMotion}
+                          {t.summary.kpiMotionShort} {item.kpiMotion}
                         </span>
                       )}
                       {item.kpiSaving && (
                         <span className="tabular-nums px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 border border-indigo-200 text-[11px] font-semibold">
-                          ผลลัพธ์หลัก: {item.kpiSaving}
+                          {t.summary.kpiResultShort} {item.kpiSaving}
+                        </span>
+                      )}
+                      {item.ideaPrinciple && (
+                        <span className="px-2 py-0.5 rounded-md bg-violet-50 text-violet-900 border border-violet-200 text-[11px] font-semibold">
+                          {t.summary.ideaTagPrefix} {item.ideaPrinciple}
                         </span>
                       )}
                       {(item.categories || []).map((cat) => (
                         <span
                           key={cat}
-                          className="px-2 py-0.5 rounded-md bg-slate-100 text-[#0f294a] border border-slate-200 text-[11px] font-semibold"
+                          className="px-2 py-0.5 rounded-md bg-slate-100 text-[#003b73] border border-slate-200 text-[11px] font-semibold"
                         >
-                          {cat}
+                          {localizeSixS(cat, lang)}
                         </span>
                       ))}
                       {attachments.map((att) => (
@@ -489,18 +564,18 @@ export function ExecutiveSummaryView({
                     <button
                       type="button"
                       onClick={() => setPresentingIndex(idx)}
-                      className="whitespace-nowrap px-3.5 py-2 rounded-lg bg-[#0f294a] hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+                      className="whitespace-nowrap px-3.5 py-2 rounded-lg bg-[#003b73] hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
                     >
                       <Presentation className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>นำเสนอสไลด์นี้</span>
+                      <span>{t.summary.presentThisBtn}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => onOpenInEditor(item.id)}
                       className="whitespace-nowrap px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
                     >
-                      <PenSquare className="w-3.5 h-3.5 text-blue-600" />
-                      <span>เปิดแก้ไข / แนบไฟล์</span>
+                      <PenSquare className="w-3.5 h-3.5 text-[#005aaa]" />
+                      <span>{t.summary.openEditBtn}</span>
                     </button>
                   </div>
                 </div>
@@ -514,100 +589,172 @@ export function ExecutiveSummaryView({
       {currentSlideReport && presentingIndex !== null && (
         <div className="no-print fixed inset-0 z-50 bg-slate-950/95 flex flex-col">
           {/* Top Presenter Control Bar */}
-          <div className="px-4 sm:px-6 py-3 bg-[#0f294a] border-b border-white/10 text-white flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="px-4 sm:px-6 py-3 bg-[#003b73] border-b border-white/10 text-white flex flex-wrap items-center justify-between gap-3 shrink-0">
             <div className="flex items-center gap-3 min-w-0">
               <span className="tabular-nums px-2.5 py-1 rounded-lg bg-white/15 font-heading font-bold text-xs sm:text-sm shrink-0">
-                สไลด์ {presentingIndex + 1} / {filteredReports.length}
+                {t.summary.slideCounter(presentingIndex + 1, filteredReports.length)}
               </span>
               <div className="min-w-0">
                 <h3 className="font-heading font-bold text-sm sm:text-base truncate">
-                  {currentSlideReport.title}
+                  {currentSlideReport.projectTitle || currentSlideReport.title}
                 </h3>
                 <p className="text-xs text-sky-200 truncate">
-                  {currentSlideReport.line || '-'} • {currentSlideReport.process || '-'} •{' '}
+                  {currentSlideReport.line || '-'} · {currentSlideReport.process || '-'} ·{' '}
                   {currentSlideReport.owner || '-'}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="inline-flex items-center gap-1 bg-white/10 border border-white/15 rounded-lg px-1.5 py-1">
+                {isTranslatingSlide ? (
+                  <Loader2 className="w-3.5 h-3.5 text-[#00a0e9] animate-spin mx-1" />
+                ) : (
+                  <Languages className="w-3.5 h-3.5 text-[#00a0e9] mx-1" />
+                )}
+                {(
+                  [
+                    { code: 'th' as AppLanguage, label: 'TH' },
+                    { code: 'zh' as AppLanguage, label: '中文' },
+                    { code: 'en' as AppLanguage, label: 'EN' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.code}
+                    type="button"
+                    disabled={isTranslatingSlide}
+                    onClick={() => void handleTranslateSlide(opt.code)}
+                    className={`px-2 py-0.5 rounded text-[11px] font-heading font-bold transition cursor-pointer disabled:opacity-50 ${
+                      deckLang === opt.code
+                        ? 'bg-[#00a0e9] text-[#002855]'
+                        : 'text-white/90 hover:bg-white/15'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+                {translatedSlideEntry && (
+                  <button
+                    type="button"
+                    disabled={isTranslatingSlide}
+                    onClick={handleRevertSlide}
+                    title={t.slide.revertOriginal}
+                    className="px-1.5 py-0.5 rounded text-[11px] font-semibold text-amber-200 hover:bg-white/15 flex items-center gap-0.5 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+
               <button
                 type="button"
                 disabled={presentingIndex <= 0}
-                onClick={() => setPresentingIndex((i) => (i !== null ? Math.max(0, i - 1) : 0))}
+                onClick={() => {
+                  setSlideTranslateError(null);
+                  setPresentingIndex((i) => (i !== null ? Math.max(0, i - 1) : 0));
+                }}
                 className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-35 text-white text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4" />
-                <span>ก่อนหน้า</span>
+                <span>{t.summary.prevSlide}</span>
               </button>
               <button
                 type="button"
                 disabled={presentingIndex >= filteredReports.length - 1}
-                onClick={() =>
+                onClick={() => {
+                  setSlideTranslateError(null);
                   setPresentingIndex((i) =>
                     i !== null ? Math.min(filteredReports.length - 1, i + 1) : 0
-                  )
-                }
+                  );
+                }}
                 className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-35 text-white text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
               >
-                <span>ถัดไป</span>
+                <span>{t.summary.nextSlide}</span>
                 <ChevronRight className="w-4 h-4" />
               </button>
               <button
                 type="button"
-                onClick={() => onExportReportPng(currentSlideReport)}
+                onClick={() => onExportReportPng(currentSlideReport, deckLang)}
                 className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition cursor-pointer"
               >
-                ส่งออก PNG
+                {t.toolbar.exportPng}
               </button>
               <button
                 type="button"
-                onClick={() => setPresentingIndex(null)}
+                onClick={() => {
+                  setSlideTranslateError(null);
+                  setPresentingIndex(null);
+                }}
                 className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
               >
                 <X className="w-4 h-4" />
-                <span>ปิดนำเสนอ</span>
+                <span>{t.summary.closePresent}</span>
               </button>
             </div>
           </div>
+
+          {slideTranslateError && (
+            <div className="px-4 sm:px-6 py-2 bg-rose-950/90 border-b border-rose-700 text-rose-100 text-xs flex items-center justify-between gap-2 shrink-0">
+              <span>{t.toasts.translateError(slideTranslateError)}</span>
+              <button
+                type="button"
+                onClick={() => setSlideTranslateError(null)}
+                className="underline cursor-pointer"
+              >
+                {t.drawer.cancel}
+              </button>
+            </div>
+          )}
 
           {/* Slide Body */}
           <div className="flex-1 overflow-y-auto p-4 sm:p-6">
             <div className="max-w-7xl mx-auto bg-white rounded-2xl overflow-hidden shadow-2xl border border-slate-700 flex flex-col">
               {/* Slide Banner */}
-              <div className="bg-[#0f294a] text-white px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="bg-[#003b73] text-white px-5 py-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="font-heading font-bold text-xl sm:text-2xl">
                     {currentSlideReport.title}
                   </h2>
+                  {currentSlideReport.projectTitle && (
+                    <p className="text-sm sm:text-base font-heading font-semibold text-sky-200 mt-1">
+                      {deckT.slide.projectLabel}{' '}
+                      <span className="text-white">{currentSlideReport.projectTitle}</span>
+                    </p>
+                  )}
                   <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs sm:text-sm text-sky-100 mt-1.5">
                     <span>
-                      ไลน์ผลิต: <strong>{currentSlideReport.line || '-'}</strong>
+                      {deckT.slide.lineLabel} <strong>{currentSlideReport.line || '-'}</strong>
                     </span>
                     <span>
-                      กระบวนการ: <strong>{currentSlideReport.process || '-'}</strong>
+                      {deckT.slide.processLabel} <strong>{currentSlideReport.process || '-'}</strong>
                     </span>
                     <span className="tabular-nums">
-                      วันที่: <strong>{currentSlideReport.date || '-'}</strong>
+                      {deckT.slide.dateLabel} <strong>{currentSlideReport.date || '-'}</strong>
                     </span>
                     <span>
-                      ผู้รับผิดชอบ: <strong>{currentSlideReport.owner || '-'}</strong>
+                      {deckT.slide.ownerLabel} <strong>{currentSlideReport.owner || '-'}</strong>
                     </span>
                   </div>
                 </div>
                 <span
-                  className={`px-3 py-1 rounded-full text-xs font-bold border ${getStatusBadgeStyle(
+                  className={`px-3 py-1 rounded text-xs font-bold border ${getStatusBadgeStyle(
                     currentSlideReport.status
                   )}`}
                 >
-                  {currentSlideReport.status || 'กำลังดำเนินการ (In Progress)'}
+                  {localizeStatus(
+                    currentSlideReport.status || 'กำลังดำเนินการ (In Progress)',
+                    deckLang
+                  )}
                 </span>
               </div>
 
               {/* Visual Panels */}
               <div
                 className={`p-4 sm:p-5 bg-slate-100 grid grid-cols-1 gap-4 ${
-                  currentSlideReport.showIdeaPanel || currentSlideReport.imgIdea
+                  currentSlideReport.showIdeaPanel ||
+                  currentSlideReport.imgIdea ||
+                  currentSlideReport.ideaPrinciple ||
+                  currentSlideReport.ideaNote
                     ? 'lg:grid-cols-3'
                     : 'lg:grid-cols-2'
                 }`}
@@ -616,7 +763,7 @@ export function ExecutiveSummaryView({
                 <div className="bg-white rounded-xl border border-slate-200 p-3.5 flex flex-col gap-3">
                   <div className="flex items-center justify-between">
                     <span className="bg-[#d94e34] text-white font-heading font-bold text-xs sm:text-sm px-3 py-1 rounded-md">
-                      ก่อนปรับปรุง (BEFORE)
+                      {deckT.slide.beforeBadge}
                     </span>
                     {currentSlideReport.imgBefore && (
                       <button
@@ -624,13 +771,13 @@ export function ExecutiveSummaryView({
                         onClick={() =>
                           setZoomedImage({
                             src: currentSlideReport.imgBefore,
-                            label: 'ก่อนปรับปรุง (BEFORE)',
+                            label: deckT.slide.beforeBadge,
                           })
                         }
-                        className="text-xs font-semibold text-slate-600 hover:text-[#0f294a] flex items-center gap-1 cursor-pointer"
+                        className="text-xs font-semibold text-slate-600 hover:text-[#003b73] flex items-center gap-1 cursor-pointer"
                       >
                         <Maximize2 className="w-3.5 h-3.5" />
-                        <span>ขยายภาพ</span>
+                        <span>{deckT.summary.zoomImage}</span>
                       </button>
                     )}
                   </div>
@@ -643,7 +790,7 @@ export function ExecutiveSummaryView({
                         onClick={() =>
                           setZoomedImage({
                             src: currentSlideReport.imgBefore,
-                            label: 'ก่อนปรับปรุง (BEFORE)',
+                            label: deckT.slide.beforeBadge,
                           })
                         }
                         className={`w-full h-full cursor-zoom-in ${
@@ -653,12 +800,12 @@ export function ExecutiveSummaryView({
                         }`}
                       />
                     ) : (
-                      <span className="text-xs text-slate-400">ไม่มีรูปภาพ</span>
+                      <span className="text-xs text-slate-400">{deckT.slide.noPhotoText}</span>
                     )}
                   </div>
                   <div className="rounded-lg border border-rose-200 bg-rose-50/50 p-3 flex-1">
                     <p className="font-heading font-bold text-xs text-[#b91c1c] mb-1">
-                      ปัญหาที่พบ (Problem)
+                      {deckT.slide.problemLabel}
                     </p>
                     <p className="text-xs sm:text-sm text-slate-800 whitespace-pre-line leading-relaxed">
                       {currentSlideReport.problem || '-'}
@@ -670,7 +817,7 @@ export function ExecutiveSummaryView({
                 <div className="bg-white rounded-xl border border-slate-200 p-3.5 flex flex-col gap-3">
                   <div className="flex items-center justify-between">
                     <span className="bg-[#0e9f6e] text-white font-heading font-bold text-xs sm:text-sm px-3 py-1 rounded-md">
-                      หลังปรับปรุง (AFTER)
+                      {deckT.slide.afterBadge}
                     </span>
                     {currentSlideReport.imgAfter && (
                       <button
@@ -678,13 +825,13 @@ export function ExecutiveSummaryView({
                         onClick={() =>
                           setZoomedImage({
                             src: currentSlideReport.imgAfter,
-                            label: 'หลังปรับปรุง (AFTER)',
+                            label: deckT.slide.afterBadge,
                           })
                         }
-                        className="text-xs font-semibold text-slate-600 hover:text-[#0f294a] flex items-center gap-1 cursor-pointer"
+                        className="text-xs font-semibold text-slate-600 hover:text-[#003b73] flex items-center gap-1 cursor-pointer"
                       >
                         <Maximize2 className="w-3.5 h-3.5" />
-                        <span>ขยายภาพ</span>
+                        <span>{deckT.summary.zoomImage}</span>
                       </button>
                     )}
                   </div>
@@ -697,7 +844,7 @@ export function ExecutiveSummaryView({
                         onClick={() =>
                           setZoomedImage({
                             src: currentSlideReport.imgAfter,
-                            label: 'หลังปรับปรุง (AFTER)',
+                            label: deckT.slide.afterBadge,
                           })
                         }
                         className={`w-full h-full cursor-zoom-in ${
@@ -707,12 +854,12 @@ export function ExecutiveSummaryView({
                         }`}
                       />
                     ) : (
-                      <span className="text-xs text-slate-400">ไม่มีรูปภาพ</span>
+                      <span className="text-xs text-slate-400">{deckT.slide.noPhotoText}</span>
                     )}
                   </div>
                   <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-3 flex-1">
                     <p className="font-heading font-bold text-xs text-[#047857] mb-1">
-                      แนวทางแก้ไข (Countermeasure)
+                      {deckT.slide.countermeasureLabel}
                     </p>
                     <p className="text-xs sm:text-sm text-slate-800 whitespace-pre-line leading-relaxed">
                       {currentSlideReport.countermeasure || '-'}
@@ -720,12 +867,15 @@ export function ExecutiveSummaryView({
                   </div>
                 </div>
 
-                {/* IDEA */}
-                {(currentSlideReport.showIdeaPanel || currentSlideReport.imgIdea) && (
+                {/* IDEA IMPROVE */}
+                {(currentSlideReport.showIdeaPanel ||
+                  currentSlideReport.imgIdea ||
+                  currentSlideReport.ideaPrinciple ||
+                  currentSlideReport.ideaNote) && (
                   <div className="bg-white rounded-xl border border-slate-200 p-3.5 flex flex-col gap-3">
                     <div className="flex items-center justify-between">
                       <span className="bg-[#6d28d9] text-white font-heading font-bold text-xs sm:text-sm px-3 py-1 rounded-md">
-                        แนวคิด / ผังอ้างอิง (IDEA)
+                        {deckT.slide.ideaBadge}
                       </span>
                       {currentSlideReport.imgIdea && (
                         <button
@@ -733,13 +883,13 @@ export function ExecutiveSummaryView({
                           onClick={() =>
                             setZoomedImage({
                               src: currentSlideReport.imgIdea || '',
-                              label: 'แนวคิด / ผังอ้างอิง (IDEA)',
+                              label: deckT.slide.ideaBadge,
                             })
                           }
-                          className="text-xs font-semibold text-slate-600 hover:text-[#0f294a] flex items-center gap-1 cursor-pointer"
+                          className="text-xs font-semibold text-slate-600 hover:text-[#003b73] flex items-center gap-1 cursor-pointer"
                         >
                           <Maximize2 className="w-3.5 h-3.5" />
-                          <span>ขยายภาพ</span>
+                          <span>{deckT.summary.zoomImage}</span>
                         </button>
                       )}
                     </div>
@@ -752,7 +902,7 @@ export function ExecutiveSummaryView({
                           onClick={() =>
                             setZoomedImage({
                               src: currentSlideReport.imgIdea || '',
-                              label: 'แนวคิด / ผังอ้างอิง (IDEA)',
+                              label: deckT.slide.ideaBadge,
                             })
                           }
                           className={`w-full h-full cursor-zoom-in ${
@@ -762,12 +912,22 @@ export function ExecutiveSummaryView({
                           }`}
                         />
                       ) : (
-                        <span className="text-xs text-slate-400">ไม่มีรูปภาพ</span>
+                        <span className="text-xs text-slate-400">{deckT.slide.noPhotoText}</span>
                       )}
                     </div>
-                    <div className="rounded-lg border border-violet-200 bg-violet-50/50 p-3 flex-1">
-                      <p className="font-heading font-bold text-xs text-[#5b21b6] mb-1">
-                        แนวคิดการปรับปรุง / แบบร่าง (Idea)
+                    <div className="rounded-lg border border-violet-200 bg-violet-50/50 p-3 flex-1 space-y-1.5">
+                      {currentSlideReport.ideaPrinciple && (
+                        <p className="text-xs font-heading font-bold text-[#4c1d95]">
+                          {deckT.slide.ideaPrincipleLabel} {currentSlideReport.ideaPrinciple}
+                        </p>
+                      )}
+                      {currentSlideReport.ideaSpec && (
+                        <p className="text-xs tabular-nums font-semibold text-slate-700">
+                          {deckT.slide.ideaSpecLabel} {currentSlideReport.ideaSpec}
+                        </p>
+                      )}
+                      <p className="font-heading font-bold text-xs text-[#5b21b6] pt-0.5">
+                        {deckT.slide.ideaSolutionLabel}
                       </p>
                       <p className="text-xs sm:text-sm text-slate-800 whitespace-pre-line leading-relaxed">
                         {currentSlideReport.ideaNote || '-'}
@@ -781,40 +941,40 @@ export function ExecutiveSummaryView({
               <div className="p-4 sm:p-5 bg-white border-t border-slate-200 space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
                   <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-                    <span className="text-[11px] font-heading font-bold text-[#0f294a] block">
-                      Cycle Time
+                    <span className="text-[11px] font-heading font-bold text-[#003b73] block">
+                      {deckT.slide.kpiCtLabel}
                     </span>
                     <span className="tabular-nums text-xs sm:text-sm font-bold text-emerald-700">
                       {currentSlideReport.kpiCt || '-'}
                     </span>
                   </div>
                   <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-                    <span className="text-[11px] font-heading font-bold text-[#0f294a] block">
-                      ระยะทางเดิน/หยิบ
+                    <span className="text-[11px] font-heading font-bold text-[#003b73] block">
+                      {deckT.slide.kpiMotionLabel}
                     </span>
                     <span className="tabular-nums text-xs sm:text-sm font-bold text-blue-700">
                       {currentSlideReport.kpiMotion || '-'}
                     </span>
                   </div>
                   <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-                    <span className="text-[11px] font-heading font-bold text-[#0f294a] block">
-                      พื้นที่ประหยัดได้
+                    <span className="text-[11px] font-heading font-bold text-[#003b73] block">
+                      {deckT.slide.kpiSpaceLabel}
                     </span>
                     <span className="tabular-nums text-xs sm:text-sm font-bold text-indigo-700">
                       {currentSlideReport.kpiSpace || '-'}
                     </span>
                   </div>
                   <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-                    <span className="text-[11px] font-heading font-bold text-[#0f294a] block">
-                      Safety / Ergonomics
+                    <span className="text-[11px] font-heading font-bold text-[#003b73] block">
+                      {deckT.slide.kpiSafetyLabel}
                     </span>
                     <span className="tabular-nums text-xs sm:text-sm font-bold text-amber-700">
                       {currentSlideReport.kpiSafety || '-'}
                     </span>
                   </div>
                   <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-                    <span className="text-[11px] font-heading font-bold text-[#0f294a] block">
-                      Productivity / Cost Saving
+                    <span className="text-[11px] font-heading font-bold text-[#003b73] block">
+                      {deckT.slide.kpiSavingLabel}
                     </span>
                     <span className="tabular-nums text-xs sm:text-sm font-bold text-violet-700">
                       {currentSlideReport.kpiSaving || '-'}
@@ -823,8 +983,8 @@ export function ExecutiveSummaryView({
                 </div>
 
                 <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2">
-                  <p className="font-heading font-bold text-xs sm:text-sm text-[#0f294a]">
-                    ผลลัพธ์การเปลี่ยนแปลง / ตัวชี้วัด (Result &amp; KPI Impact)
+                  <p className="font-heading font-bold text-xs sm:text-sm text-[#003b73]">
+                    {deckT.slide.resultLabel}
                   </p>
                   <p className="text-xs sm:text-sm text-slate-800 whitespace-pre-line leading-relaxed">
                     {currentSlideReport.result || '-'}
@@ -833,9 +993,9 @@ export function ExecutiveSummaryView({
                     {(currentSlideReport.categories || []).map((c) => (
                       <span
                         key={c}
-                        className="px-2.5 py-0.5 rounded-md bg-[#0f294a] text-white text-xs font-semibold"
+                        className="px-2.5 py-0.5 rounded-md bg-[#003b73] text-white text-xs font-semibold"
                       >
-                        {c}
+                        {localizeSixS(c, deckLang)}
                       </span>
                     ))}
                     {(currentSlideReport.wastes || []).map((w) => (
@@ -843,7 +1003,7 @@ export function ExecutiveSummaryView({
                         key={w}
                         className="px-2.5 py-0.5 rounded-md bg-emerald-100 text-emerald-900 border border-emerald-200 text-xs font-semibold"
                       >
-                        ลด {w}
+                        {deckT.summary.reducePrefix} {localizeWaste(w, deckLang)}
                       </span>
                     ))}
                   </div>
@@ -853,7 +1013,7 @@ export function ExecutiveSummaryView({
                   <div className="flex flex-wrap items-center gap-2 pt-1">
                     <span className="font-heading font-bold text-xs text-slate-600 flex items-center gap-1">
                       <FileText className="w-3.5 h-3.5" />
-                      <span>เอกสารแนบประกอบการนำเสนอ:</span>
+                      <span>{deckT.summary.attachHeader}</span>
                     </span>
                     {(currentSlideReport.attachments || []).map((att) => (
                       <button
@@ -862,12 +1022,17 @@ export function ExecutiveSummaryView({
                         onClick={() => onPreviewAttachment(att)}
                         className="px-3 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer transition"
                       >
-                        <Eye className="w-3.5 h-3.5 text-blue-600" />
+                        <Eye className="w-3.5 h-3.5 text-[#005aaa]" />
                         <span>{att.name}</span>
                       </button>
                     ))}
                   </div>
                 )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 text-xs font-heading font-semibold text-[#005aaa]">
+                  <span>Haier (Thailand) · Industrial Engineering Standard Presentation</span>
+                  <span>{deckT.brandLockup}</span>
+                </div>
               </div>
             </div>
           </div>
@@ -888,7 +1053,7 @@ export function ExecutiveSummaryView({
                   className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-semibold flex items-center gap-1 cursor-pointer"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>กลับสู่สไลด์</span>
+                  <span>{t.summary.backToSlide}</span>
                 </button>
               </div>
               <img

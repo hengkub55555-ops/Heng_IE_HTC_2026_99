@@ -7,9 +7,12 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { KaizenReport, SIX_S_PILLARS } from '../types/kaizen';
+import { localizeSixS, localizeStatus, Translations } from '../i18n/translations';
+import { AppLanguage, KaizenReport, SIX_S_PILLARS } from '../types/kaizen';
 
 interface SavedReportsDrawerProps {
+  lang: AppLanguage;
+  t: Translations;
   isOpen: boolean;
   reports: KaizenReport[];
   activeReportId: string | null;
@@ -22,6 +25,8 @@ interface SavedReportsDrawerProps {
 }
 
 export function SavedReportsDrawer({
+  lang,
+  t,
   isOpen,
   reports,
   activeReportId,
@@ -42,6 +47,7 @@ export function SavedReportsDrawer({
       const matchText =
         !kw ||
         [
+          item.projectTitle || '',
           item.title,
           item.line,
           item.process,
@@ -63,6 +69,8 @@ export function SavedReportsDrawer({
 
   if (!isOpen) return null;
 
+  const localeCode = lang === 'zh' ? 'zh-CN' : lang === 'en' ? 'en-US' : 'th-TH';
+
   return (
     <div className="no-print fixed inset-0 z-50">
       {/* Backdrop */}
@@ -74,24 +82,22 @@ export function SavedReportsDrawer({
       {/* Drawer Content */}
       <div className="fixed inset-y-0 right-0 max-w-2xl w-full bg-slate-50 shadow-2xl border-l border-slate-200 flex flex-col z-10">
         {/* Drawer Header */}
-        <div className="bg-[#0f294a] text-white px-5 py-4 flex items-center justify-between shrink-0">
+        <div className="bg-[#003b73] text-white px-5 py-4 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-lg bg-white/15 flex items-center justify-center shrink-0">
               <Archive className="w-5 h-5 text-amber-300" />
             </div>
             <div>
               <h3 className="font-heading font-bold text-lg leading-tight">
-                ประวัติรายการที่บันทึก (Saved Reports)
+                {t.drawer.title}
               </h3>
-              <p className="text-xs text-slate-300">
-                จัดเก็บข้อมูลบนเว็บ (IndexedDB) เปิดดู แก้ไข ทำสำเนา หรือสำรองข้อมูล JSON
-              </p>
+              <p className="text-xs text-slate-300">{t.drawer.subtitle}</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="ปิดหน้าต่างประวัติที่บันทึก"
+            aria-label="Close"
             className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -107,7 +113,7 @@ export function SavedReportsDrawer({
                 type="text"
                 value={searchKeyword}
                 onChange={(e) => setSearchKeyword(e.target.value)}
-                placeholder="ค้นหาชื่อไลน์, กระบวนการ, ผู้รับผิดชอบ..."
+                placeholder={t.drawer.searchPlaceholder}
                 className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
               />
             </div>
@@ -115,13 +121,13 @@ export function SavedReportsDrawer({
               <select
                 value={selectedTag}
                 onChange={(e) => setSelectedTag(e.target.value)}
-                aria-label="กรองตามหมวดหมู่ 6ส"
+                aria-label={t.drawer.allSixS}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500 outline-none"
               >
-                <option value="">ทุกหมวดหมู่ 6ส</option>
+                <option value="">{t.drawer.allSixS}</option>
                 {SIX_S_PILLARS.map((pillar) => (
                   <option key={pillar} value={pillar}>
-                    {pillar}
+                    {localizeSixS(pillar, lang)}
                   </option>
                 ))}
               </select>
@@ -130,7 +136,7 @@ export function SavedReportsDrawer({
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
             <span className="tabular-nums font-semibold text-slate-600">
-              แสดง {filteredReports.length} จากทั้งหมด {reports.length} รายการ
+              {t.drawer.showingCount(filteredReports.length, reports.length)}
             </span>
             <div className="flex items-center gap-2">
               <button
@@ -138,8 +144,8 @@ export function SavedReportsDrawer({
                 onClick={onExportBackupJson}
                 className="whitespace-nowrap shrink-0 px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 font-semibold flex items-center gap-1.5 transition cursor-pointer"
               >
-                <Download className="w-3.5 h-3.5 text-blue-600" />
-                <span>ส่งออกสำรอง JSON</span>
+                <Download className="w-3.5 h-3.5 text-[#005aaa]" />
+                <span>{t.drawer.exportJson}</span>
               </button>
               <button
                 type="button"
@@ -147,7 +153,7 @@ export function SavedReportsDrawer({
                 className="whitespace-nowrap shrink-0 px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 font-semibold flex items-center gap-1.5 transition cursor-pointer"
               >
                 <Upload className="w-3.5 h-3.5 text-emerald-600" />
-                <span>กู้คืน JSON</span>
+                <span>{t.drawer.importJson}</span>
               </button>
               <input
                 ref={fileInputRef}
@@ -171,17 +177,15 @@ export function SavedReportsDrawer({
           {filteredReports.length === 0 ? (
             <div className="bg-white rounded-xl border border-dashed border-slate-300 p-8 text-center my-4">
               <p className="font-heading font-bold text-slate-700 text-base">
-                ไม่พบรายการที่ค้นหา
+                {t.drawer.emptyTitle}
               </p>
-              <p className="text-xs text-slate-500 mt-1">
-                ลองเปลี่ยนคำค้นหา หรือกดปุ่ม &quot;บันทึกลงเว็บ&quot; เพื่อเพิ่มรายการใหม่
-              </p>
+              <p className="text-xs text-slate-500 mt-1">{t.drawer.emptySubtitle}</p>
             </div>
           ) : (
             filteredReports.map((item) => {
               const isCurrent = item.id === activeReportId;
               const timeText = item.updatedAt
-                ? new Date(item.updatedAt).toLocaleString('th-TH', {
+                ? new Date(item.updatedAt).toLocaleString(localeCode, {
                     dateStyle: 'short',
                     timeStyle: 'short',
                   })
@@ -209,7 +213,7 @@ export function SavedReportsDrawer({
                           />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center text-[10px] text-slate-400 bg-slate-100">
-                            ไม่มีรูป
+                            {t.slide.noPhotoText}
                           </div>
                         )}
                       </div>
@@ -227,7 +231,7 @@ export function SavedReportsDrawer({
                           />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center text-[10px] text-slate-400 bg-slate-100">
-                            ไม่มีรูป
+                            {t.slide.noPhotoText}
                           </div>
                         )}
                       </div>
@@ -249,31 +253,40 @@ export function SavedReportsDrawer({
                     <div className="flex-1 min-w-0">
                       <div className="flex items-start justify-between gap-2">
                         <h4 className="font-heading font-bold text-slate-900 text-sm sm:text-base truncate">
-                          {item.line || 'ไม่ระบุชื่อไลน์การผลิต'}
+                          {item.projectTitle || item.line || t.drawer.untitledLine}
                         </h4>
-                        <div className="flex items-center gap-1 shrink-0">
+                        <div className="flex items-center gap-2 shrink-0 text-[11px] font-semibold">
                           {item.attachments && item.attachments.length > 0 && (
-                            <span className="tabular-nums px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-100 text-violet-800">
-                              แนบ {item.attachments.length} ไฟล์
+                            <span className="tabular-nums text-violet-700">
+                              {t.drawer.attachedFiles(item.attachments.length)}
                             </span>
                           )}
                           {isCurrent && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-700">
-                              กำลังเปิดอยู่
+                            <span className="text-[#005aaa] font-bold">
+                              · {t.drawer.currentlyOpen}
                             </span>
                           )}
                         </div>
                       </div>
                       <p className="text-xs font-medium text-slate-700 truncate mt-0.5">
-                        กระบวนการ:{' '}
+                        {item.projectTitle && (
+                          <span className="font-semibold text-[#003b73]">
+                            {item.line || t.drawer.untitledLine} ·{' '}
+                          </span>
+                        )}
+                        {t.drawer.processPrefix}{' '}
                         <span className="text-slate-600">{item.process || '-'}</span>
                         {item.status && (
-                          <span className="text-slate-400"> • {item.status}</span>
+                          <span className="text-slate-400">
+                            {' '}
+                            · {localizeStatus(item.status, lang)}
+                          </span>
                         )}
                       </p>
                       <p className="text-[11px] text-slate-500 mt-0.5">
-                        ผู้รับผิดชอบ:{' '}
-                        <strong className="text-slate-700">{item.owner || '-'}</strong> • วันที่:{' '}
+                        {t.drawer.ownerPrefix}{' '}
+                        <strong className="text-slate-700">{item.owner || '-'}</strong> ·{' '}
+                        {t.drawer.datePrefix}{' '}
                         <span className="tabular-nums">{item.date || '-'}</span>
                       </p>
                       {item.kpiCt && (
@@ -281,20 +294,18 @@ export function SavedReportsDrawer({
                           Cycle Time: {item.kpiCt}
                         </p>
                       )}
-                      <div className="flex flex-wrap gap-1 mt-2">
+                      <div className="flex flex-wrap gap-1.5 mt-2">
                         {item.categories && item.categories.length > 0 ? (
                           item.categories.map((tag) => (
                             <span
                               key={tag}
-                              className="px-2 py-0.5 rounded text-[11px] font-heading font-semibold bg-slate-100 text-[#0f294a] border border-slate-200"
+                              className="px-2 py-0.5 rounded text-[11px] font-heading font-semibold bg-slate-100 text-[#003b73] border border-slate-200"
                             >
-                              {tag}
+                              {localizeSixS(tag, lang)}
                             </span>
                           ))
                         ) : (
-                          <span className="text-[11px] text-slate-400">
-                            ไม่ได้เลือกหมวด 6ส
-                          </span>
+                          <span className="text-[11px] text-slate-400">{t.drawer.noSixS}</span>
                         )}
                       </div>
                     </div>
@@ -302,29 +313,29 @@ export function SavedReportsDrawer({
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
                     <span className="tabular-nums text-[11px] text-slate-400">
-                      บันทึกเมื่อ: {timeText}
+                      {t.drawer.savedAt} {timeText}
                     </span>
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => onLoadReport(item.id)}
-                        className="whitespace-nowrap px-3 py-1.5 rounded-lg bg-[#0f294a] hover:bg-slate-800 text-white text-xs font-semibold transition flex items-center gap-1 cursor-pointer"
+                        className="whitespace-nowrap px-3 py-1.5 rounded-lg bg-[#003b73] hover:bg-slate-800 text-white text-xs font-semibold transition flex items-center gap-1 cursor-pointer"
                       >
-                        <span>เปิดแก้ไข</span>
+                        <span>{t.drawer.openEdit}</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => onDuplicateReport(item.id)}
                         className="whitespace-nowrap px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer"
                       >
-                        ทำสำเนา
+                        {t.drawer.duplicate}
                       </button>
                       <button
                         type="button"
                         onClick={() => onRequestDelete(item.id)}
                         className="whitespace-nowrap px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition cursor-pointer"
                       >
-                        ลบ
+                        {t.drawer.deleteBtn}
                       </button>
                     </div>
                   </div>
